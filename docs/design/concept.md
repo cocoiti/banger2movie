@@ -13,7 +13,8 @@
   スライドごとの読み上げの台本を作らせる。
 - **中間ファイル**: 台本は YAML などの中間ファイルに出し、そこから音声と動画を作る。人が YAML を直してから作り直せる。
 - **読み上げ（TTS）**: まずはずんだもん（VOICEVOX）。今後ほかの TTS も使えるよう、エンジンを差し替えられる形にする。
-- **形**: CLI。
+- **形**: CLI。banger.page の CLI の `banger skill install` と同じく、`banger2movie skill install` で AI エージェント（Claude Code など）に
+  スキルを入れられるようにし、エージェントから使えるようにする。
 - **リポジトリ**: 最初から public（GitHub がホストする runner で CI。秘密は入れない）。
 
 ## 初めに決めておくこと（ベストプラクティスで決め、人には聞かない）
@@ -24,6 +25,12 @@
 - 中間ファイルは 1 つの YAML（例 `script.yaml`）: 元の資料の URL・作者・題名、動画の設定（解像度・話者・速さ）、スライドごとに
   画像のパス・元のテキスト・読み上げの台本・間（秒）。スキーマを決めて検証する。`generate`（LLM で YAML を作る）と `render`
   （YAML から音声と動画を作る）を別のコマンドにし、`render` は LLM を呼ばない。台本を直したスライドだけ音声を作り直す（キャッシュ）。
+- エージェントから使う形: `banger2movie skill install` は、スキル（`SKILL.md`。手順と YAML のスキーマ）を Claude Code のスキルの
+  フォルダ（既定は `~/.claude/skills/banger2movie/`、`--project` でリポジトリの `.claude/skills/`）に置く。上書きの前に確かめ、
+  `skill uninstall` で外せる。スキルを入れたエージェントは、`banger2movie fetch <URL>`（スライドの画像と元のテキストを含む
+  YAML の下書き）→ エージェント自身が台本を書いて YAML を埋める → `banger2movie render` → 人が動画を確かめる → `banger2movie upload`
+  の順に進める。エージェントが台本を書くときは API のキーが要らない。CLI だけで使う人向けに、`generate` で LLM の API を呼んで
+  台本を埋める道も残す。コマンドの出力は、エージェントが読みやすいよう `--json` を持つ。
 - LLM: 既定は Claude（Anthropic API。キーは環境変数で、リポジトリに入れない）。台本の長さ・口調（ずんだもんの「〜のだ」口調など話者に
   合わせる）・言語は設定で変える。資料に書かれていない事実を足さないよう指示する。プロバイダーは差し替えられる形にする。
 - TTS: 既定は VOICEVOX（手元で動く VOICEVOX エンジンの HTTP API）の ずんだもん。エンジンは差し替えられる形（共通の
