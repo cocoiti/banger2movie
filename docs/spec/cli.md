@@ -18,10 +18,10 @@
 |---|---|---|
 | `banger2movie fetch <URL> [--out <dir>] [--lang <言語>] [--refresh] [--force] [--yes] [--json]` | 資料を取得し、画像と `script.yaml` の下書きを作る | [fetch.md](fetch.md)・[snapshot.md](snapshot.md) |
 | `banger2movie validate <target> [--json]` | `script.yaml` を検証する | [script.md](script.md) |
-| `banger2movie generate <target> [--notes <file>] [--overwrite] [--json]` | LLM で台本を埋める | [generate.md](generate.md) |
+| `banger2movie generate <target> [--notes <file>] [--overwrite] [--length short\|normal\|long] [--tone <口調>] [--provider anthropic] [--model <id>] [--json]` | LLM で台本を埋める | [generate.md](generate.md) |
 | `banger2movie render <target> [--json]` | 音声と動画を作る | [tts.md](tts.md)・[video.md](video.md) |
 | `banger2movie upload <target> [--privacy private\|unlisted\|public] [--yes] [--json]` | YouTube に上げる | [upload.md](upload.md) |
-| `banger2movie skill install [--project] [--force] [--json]` | エージェントにスキルを入れる | [skill.md](skill.md) |
+| `banger2movie skill install [--project] [--yes] [--json]` | エージェントにスキルを入れる | [skill.md](skill.md) |
 | `banger2movie skill uninstall [--project] [--json]` | スキルを外す | [skill.md](skill.md) |
 | `banger2movie config get <key>` / `config set <key> <value>` | 設定を読み書きする | この文書の「設定」 |
 
@@ -36,14 +36,15 @@
 | 0 | 成功 |
 | 1 | 実行中の失敗（取得の失敗、検証の失敗、外部のツールやサービスの失敗など） |
 | 2 | 使い方の誤り（知らないコマンド・オプション、引数の不足、対象が見つからない） |
-| 3 | 確認が必要だが、端末がない（標準入力が TTY でない）か `--json` のため尋ねられず、`--yes` もない |
+| 3 | 人の操作（確認・認可）が要るが、端末がない（標準入力が TTY でない）か `--json` のためできない。確認なら `--yes` もないとき（`error.code` は `confirmation-required`）、認可なら `authorization-required`（[upload.md](upload.md)） |
 
 ### 出力
 
 - 進み具合や注意など人に向けた文章は標準エラーに出す。
 - `--json` のときは、標準出力に JSON をちょうど1つ出し、ほかには何も出さない。形は成功なら `{"ok": true, ...}`（中身は各コマンドの SPEC）、失敗なら `{"ok": false, "error": {"code": "<英小文字とハイフンの識別子>", "message": "<説明>"}}`。注意があるときは、成功・失敗にかかわらず `"warnings": ["<文言>", ...]` を加える。
 - `--json` のときも、注意の文言は標準エラーにも出す（[fetch.md](fetch.md) の「他人の資料かもしれないときの注意」は必ず人の目に触れるようにするため）。
-- `--json` のときは確認を尋ねない。確認が必要な場面で `--yes` がなければ、終了コード 3、`error.code` が `confirmation-required` で終わる。
+- `--json` のとき、または標準入力が TTY でないときは確認を尋ねない。確認が必要な場面で `--yes` がなければ、終了コード 3、`error.code` が `confirmation-required` で終わる（`--json` でないときは、その旨を標準エラーに出す）。
+- 確認を省くオプションは、どのコマンドでも `--yes` にそろえる。
 
 ### 設定
 

@@ -32,7 +32,7 @@ banger2movie upload <dir>  → YouTube に上げる
 | 領域 | 接頭辞 | 扱う内容 |
 |---|---|---|
 | [cli.md](cli.md) | `CLI` | コマンドの共通の決まり（コマンドの一覧、終了コード、`--json`、作業フォルダ、設定、ヘルプとバージョン） |
-| [fetch.md](fetch.md) | `FETCH` | 資料の取得（URL の受け付け、資料本体と付属ファイルの取得とキャッシュ、ストップごとのテキスト、他人の資料の注意） |
+| [fetch.md](fetch.md) | `FETCH` | 資料の取得（URL の受け付け、資料本体の取得とキャッシュ、ストップごとのテキスト、他人の資料の注意） |
 | [snapshot.md](snapshot.md) | `SNAP` | スライドの画像化（ストップごとの 1920x1080 の PNG） |
 | [script.md](script.md) | `SCRIPT` | 中間ファイル `script.yaml` の形と検証（`validate`、`fetch` が作る下書き） |
 | [generate.md](generate.md) | `GEN` | LLM での台本づくり（`generate`、プロンプト、プロバイダーの差し替え） |

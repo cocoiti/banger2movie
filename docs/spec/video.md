@@ -21,6 +21,14 @@
 - 書き出しは一時ファイルに行い、最後に `video.mp4` に置き換える。途中で失敗したときは、前の `video.mp4` を残し、書きかけのファイルを残さない。
 - ffmpeg は環境変数 `FFMPEG_PATH`、なければ `PATH` の `ffmpeg` を使う。見つからないときは、音声を作る前に終了コード 1、`error.code` が `ffmpeg-not-found` で終わり、入れ方を標準エラーに出す。
 
+### 確認の順
+
+`render` は始める前に、次の順に確かめ、最初に当たった誤りで終わる（どれも、エンジンに合成を頼む前）。
+
+1. `script.yaml` の検証（`invalid-script`）と未記入（`narration-missing`）（[tts.md](tts.md) の「前提の確認」）
+2. ffmpeg があるか（`ffmpeg-not-found`）
+3. 合成が要るスライドがあれば、エンジンにつながるか（`tts-unavailable`）と話者（`speaker-not-found`）（[tts.md](tts.md)）
+
 ### 説明欄の文章
 
 `description.txt` に次を書く。

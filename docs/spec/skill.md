@@ -15,7 +15,7 @@ banger.page の CLI の `banger skill install` と同じく、`banger2movie skil
 
 - スキルのフォルダを作り、`SKILL.md` を置く。
 - スキルのフォルダに同じ中身の `SKILL.md` がすでにあれば、何も変えずに終了コード 0 で終わり、入れ済みであることを出す。
-- 違う中身（前の版や、手で直したもの）があれば、上書きしてよいか確認を求める。`--force` で確認を省く。確認で `y` 以外なら、何も変えずに終了コード 1 で終わる。
+- 違う中身（前の版や、手で直したもの）があれば、上書きしてよいか確認を求める。`--yes` で確認を省く。確認で `y` 以外なら、何も変えずに終了コード 1 で終わる。
 - `--json` のときは `{"ok": true, "path": "<SKILL.md の絶対パス>", "status": "installed" | "updated" | "unchanged"}` を出す。
 
 ### uninstall
@@ -34,14 +34,14 @@ banger.page の CLI の `banger skill install` と同じく、`banger2movie skil
 - `script.yaml` の項目と決まり（[script.md](script.md) の「項目の決まり」と同じ内容）。
 - 他人の資料かもしれないときの注意（[fetch.md](fetch.md)）: 注意が出たら、その文言をそのまま人に示し、人が進めてよいと言うまで `--yes` を付けない。
 - 公開範囲: 人の指示がなければ `upload` に `--privacy` を付けない（非公開で上げる）。
-- 終了コードと `--json` の形（[cli.md](cli.md)）。終了コード 3 のときは、人に確かめてから `--yes` を付けて実行し直す。
+- 終了コードと `--json` の形（[cli.md](cli.md)）。終了コード 3 で `confirmation-required` のときは、`warnings` と `error.message` を人に示し、人が了承してから `--yes` を付けて実行し直す。`authorization-required` のときは、人に端末で `banger2movie upload <dir>` を実行して認可してもらう。
 
 ## 受け入れ条件
 
 - **SKILL-001**: `HOME` を一時フォルダにして `skill install` したとき、`<HOME>/.claude/skills/banger2movie/SKILL.md` ができ、frontmatter の `name` が `banger2movie`、`version` が `package.json` の `version` になる
 - **SKILL-002**: `--project` を付けて `skill install` したとき、今のディレクトリの `.claude/skills/banger2movie/SKILL.md` ができ、`HOME` の下には何もできない
 - **SKILL-003**: 入れ済みの状態でもう一度 `skill install --json` したとき、`status` が `unchanged` になり、`SKILL.md` の更新日時が変わらない
-- **SKILL-004**: 中身の違う `SKILL.md` があるとき、`skill install --json`（`--force` なし）は終了コード 3 になり、`SKILL.md` は変わらない。`--force` を付けたときは置き換わり、`status` が `updated` になる
+- **SKILL-004**: 中身の違う `SKILL.md` があるとき、`skill install --json`（`--yes` なし）は終了コード 3、`error.code` が `confirmation-required` になり、`SKILL.md` は変わらない。`--yes` を付けたときは置き換わり、`status` が `updated` になる
 - **SKILL-005**: 入れたあと `skill uninstall` したとき、スキルのフォルダがなくなる
 - **SKILL-006**: スキルのフォルダに `name: other` の `SKILL.md` があるとき、`skill uninstall` は終了コード 1、`error.code` が `not-our-skill` になり、フォルダは残る
 - **SKILL-007**: 入れた `SKILL.md` に、`fetch`・`validate`・`render`・`upload` のコマンド、`narration`、「事実を足さない」旨、「のだ」の口調、他人の資料の注意で人の了承なしに `--yes` を付けないこと、人が確かめてから `upload` することが書かれている

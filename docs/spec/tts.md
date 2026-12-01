@@ -25,10 +25,11 @@
 - `skip` が `false` のスライドごとにキーを作り、`audio/<番号>.json` の `key` が同じで `audio/<番号>.wav` があれば、エンジンを呼ばずにそれを使う。
 - キーが違う、どちらかのファイルがないときは、エンジンを呼んで作り直し、`.wav` と `.json` を書く。
 - 音声の長さは、作った音声ファイルから求める。
+- 合成が要るスライドが1つもない（すべてキャッシュにある）ときは、エンジンにつながない（話者の一覧も取りに行かない）。VOICEVOX が止まっていても、台本を変えていなければ `render` できる。
 
 ### 前提の確認
 
-`render` は音声を作る前に `script.yaml` を検証し（[script.md](script.md) の「検証」）、誤りがあるか未記入のスライドがあれば、エンジンを1回も呼ばずに終了コード 1 で終わる。誤りなら `error.code` は `invalid-script`、未記入なら `narration-missing` で、未記入のスライドの番号を `error.message` に書く。
+`render` は音声を作る前に `script.yaml` を検証し（[script.md](script.md) の「検証（validate）」）、誤りがあるか未記入のスライドがあれば、エンジンを1回も呼ばずに終了コード 1 で終わる。誤りなら `error.code` は `invalid-script`、未記入なら `narration-missing` で、未記入のスライドの番号を `error.message` に書く。
 
 ## 受け入れ条件
 
@@ -41,3 +42,4 @@
 - **TTS-007**: `VOICEVOX_URL` がつながらない先のとき、終了コード 1、`error.code` が `tts-unavailable` になる
 - **TTS-008**: 未記入のスライドがある `script.yaml` を `render` したとき、合成の要求が0回で、終了コード 1、`error.code` が `narration-missing` になり、`error.message` にそのスライドの番号が入る
 - **TTS-009**: `skip: true` のスライドの音声は作らない（`audio/` にそのスライドの番号のファイルができない）
+- **TTS-010**: 一度 `render` した作業フォルダで、何も変えずに `VOICEVOX_URL` をつながらない先にして `render` したとき、終了コード 0 で動画ができる

@@ -82,7 +82,7 @@ slides:
 `fetch`（[fetch.md](fetch.md)）は、次の内容の `script.yaml` を書く。
 
 - 先頭に、台本を書いてから `banger2movie render` を実行することを示すコメントを置く。
-- `source` は取得した資料の情報。`source.lang` は `--lang` の言語（省略時は資料の最初の言語、言語の指定がない資料は `ja`）。
+- `source` は取得した資料の情報。`source.lang` は `source/page.json` の `lang`（[fetch.md](fetch.md) の「資料の情報」）。
 - `video` と `voice` は既定の値。
 - `slides` はストップの順に1つずつで、`image` はスライドの画像のパス、`text` と `notes` は取り出したテキスト、`narration` は空文字、`pause` は `0.5`、`skip` は `overview` のストップなら `true`、それ以外は `false`。
 - 複数行の文字列は YAML のブロックの形（`|`）で書く。
