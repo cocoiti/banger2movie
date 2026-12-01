@@ -1,0 +1,54 @@
+# 動画の組み立て
+
+## 概要
+
+`banger2movie render <target>` は、`script.yaml` だけを読んで（LLM は呼ばない）、スライドごとの音声を作り（[tts.md](tts.md)）、スライドの画像と音声を ffmpeg でつないで動画 `video.mp4` にする。あわせて YouTube の説明欄に使う文章 `description.txt` を書く。人はアップロードの前に、この動画を手元で確かめる（[upload.md](upload.md)）。
+
+## 用語
+
+- **スライドの長さ**: そのスライドの音声の長さ ＋ `pause`。
+- **成果物**: 作業フォルダの `video.mp4` と `description.txt`。
+
+## 振る舞い
+
+### 動画
+
+- `skip` が `false` のスライドだけを、`script.yaml` の順に並べる。
+- 各スライドは、画像をスライドの長さのあいだ映し、その間に音声を流す。音声のあとの `pause` の間は無音にする。
+- 画像は縦横の比を保って `video.width`×`video.height` に収め、余りは黒で埋める。
+- 動画は H.264（`yuv420p`）、音声は AAC、コンテナは MP4、フレームレートは `video.fps`。
+- 動画の長さは、スライドの長さの合計になる。
+- 書き出しは一時ファイルに行い、最後に `video.mp4` に置き換える。途中で失敗したときは、前の `video.mp4` を残し、書きかけのファイルを残さない。
+- ffmpeg は環境変数 `FFMPEG_PATH`、なければ `PATH` の `ffmpeg` を使う。見つからないときは、音声を作る前に終了コード 1、`error.code` が `ffmpeg-not-found` で終わり、入れ方を標準エラーに出す。
+
+### 説明欄の文章
+
+`description.txt` に次を書く。
+
+```
+<source.title>
+
+元の資料: <source.url>
+作者: <source.author>（@<source.user>）
+
+<エンジンのクレジットの文言>
+```
+
+- エンジンのクレジットの文言は [tts.md](tts.md) のもの（例 `VOICEVOX:ずんだもん`）。VOICEVOX とずんだもんの利用規約に従うため、必ず入れる。
+
+### 結果
+
+- 終わったら、`video.mp4` のパスと動画の長さを標準エラーに出し、アップロードの前に動画を確かめるよう添える。
+- `--json` のときは `{"ok": true, "video": "<video.mp4 の絶対パス>", "description": "<description.txt の絶対パス>", "duration": <秒>, "slides": <動画に入れたスライドの数>}` を出す。
+
+## 受け入れ条件
+
+- **VIDEO-001**: 模した VOICEVOX で、3枚（うち1枚は `skip: true`）の `script.yaml` を `render` したとき、`video.mp4` ができ、ffprobe で見て H.264 の映像と AAC の音声を持ち、大きさが `video.width`×`video.height`、フレームレートが `video.fps` である
+- **VIDEO-002**: VIDEO-001 の動画の長さが、`skip` でない2枚の「音声の長さ ＋ `pause`」の合計と 0.2 秒以内で一致する
+- **VIDEO-003**: 1枚目と2枚目の画像の色が違う `script.yaml` で `render` したとき、動画の1枚目の長さの中ほどのフレームが1枚目の色、2枚目の長さの中ほどのフレームが2枚目の色になる
+- **VIDEO-004**: 縦横の比が 4:3 の画像を 1920x1080 の動画にしたとき、フレームの左右の端が黒になる
+- **VIDEO-005**: `render` したとき、`description.txt` に `source.title`・`source.url`・`source.author`・`@<source.user>` と `VOICEVOX:ずんだもん` が含まれる
+- **VIDEO-006**: `FFMPEG_PATH` が存在しないパスのとき、模したエンジンへの合成の要求が0回で、終了コード 1、`error.code` が `ffmpeg-not-found` になる
+- **VIDEO-007**: 前の `video.mp4` がある作業フォルダで、ffmpeg が失敗する（`FFMPEG_PATH` を失敗するスクリプトに向ける）とき、終了コード 1 になり、前の `video.mp4` の中身が変わらず、作業フォルダに書きかけのファイルが残らない
+- **VIDEO-008**: `render` は LLM を呼ばない（`ANTHROPIC_BASE_URL` を模したサーバーに向けても、要求が0回である）
+- **VIDEO-009**: `--json` 付きで `render` したとき、出力に `video`・`description`・`duration`・`slides` がある
