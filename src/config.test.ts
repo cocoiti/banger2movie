@@ -77,7 +77,7 @@ describe("readConfig と writeConfigValue", () => {
 });
 
 describe("resolveUsername", () => {
-  test("CLI-010: 環境変数 BANGER2MOVIE_USERNAME が設定ファイルより優先する", () => {
+  test("環境変数 BANGER2MOVIE_USERNAME が設定ファイルより優先する", () => {
     expect(resolveUsername({ BANGER2MOVIE_USERNAME: "bob" }, { username: "alice" })).toBe("bob");
   });
 

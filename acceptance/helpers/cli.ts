@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
 export const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -50,9 +51,62 @@ export class Sandbox {
     });
   }
 
+  /** 設定ファイルに使う人のユーザー名を書く（docs/spec/cli.md の「設定」）。 */
+  async setUsername(name: string): Promise<void> {
+    await mkdir(dirname(this.configFile), { recursive: true });
+    await writeFile(this.configFile, `username: ${name}\n`);
+  }
+
+  /**
+   * 標準入力を端末（擬似端末）にしてビルドした CLI を実行し、確認の問い（`[y/N] `）が出たら `answer` を1行で答える。
+   * 擬似端末は OS の `script` コマンドで作る（docs/adr/2026-12-02-acceptance-tty-with-script-command.md）。
+   * CLI の標準エラーは擬似端末を通るので、`stderr` には答えのエコーも入る（改行は `\n` にそろえる）。
+   * CLI の標準出力は擬似端末を通さずにファイルへ書かせ、`stdout` に返す。
+   */
+  async runInTerminal(args: readonly string[], options: { env?: Record<string, string>; answer: string }): Promise<CliResult> {
+    const stdoutFile = join(this.root, `.terminal-stdout-${process.hrtime.bigint()}`);
+    const command = `exec ${[process.execPath, cliEntry, ...args].map(shellQuote).join(" ")} >${shellQuote(stdoutFile)}`;
+    // macOS の script は標準入力がソケット（Node の pipe）だと始まらないので、cat を挟んで本物のパイプにする。
+    // Linux（util-linux）の script はコマンドを -c の1つの文字列で受け、-e で子の終了コードを返す。
+    // cat は入力が閉じるまで終わらないので、script の終了コードを fd 3 で知らせ、それを受けて入力を閉じる。
+    const scriptArgs = process.platform === "darwin" ? ["-q", "/dev/null", "/bin/sh", "-c", command] : ["-qec", command, "/dev/null"];
+    const outer = `/bin/cat 3>&- | { /usr/bin/script ${scriptArgs.map(shellQuote).join(" ")} 3>&-; echo "$?" >&3; }`;
+    const env = { HOME: this.home, XDG_CONFIG_HOME: this.configHome, ...options.env };
+    const { code, output } = await new Promise<{ code: number | null; output: string }>((resolve, reject) => {
+      const child = spawn("/bin/sh", ["-c", outer], { cwd: this.root, env, stdio: ["pipe", "pipe", "pipe", "pipe"] });
+      const { stdin, stdout, stderr } = child;
+      const status = child.stdio[3] as Readable;
+      let output = "";
+      let exitStatus = "";
+      let answered = false;
+      stdout.setEncoding("utf8").on("data", (chunk: string) => {
+        output += chunk;
+        // 問いが出る前に答えを送ると読み落とされることがあるので、問いを見てから送り、入力を閉じる。
+        if (!answered && output.includes("[y/N] ")) {
+          answered = true;
+          stdin.end(`${options.answer}\n`);
+        }
+      });
+      stderr.setEncoding("utf8").on("data", (chunk: string) => (output += chunk));
+      status.setEncoding("utf8").on("data", (chunk: string) => {
+        exitStatus += chunk;
+        stdin.end();
+      });
+      child.on("error", reject);
+      child.on("close", () => resolve({ code: exitStatus.trim() === "" ? null : Number(exitStatus.trim()), output }));
+    });
+    const stdout = await readFile(stdoutFile, "utf8").catch(() => "");
+    return { code, stdout, stderr: output.replaceAll("\r\n", "\n") };
+  }
+
   async dispose(): Promise<void> {
     await rm(this.root, { recursive: true, force: true });
   }
+}
+
+/** sh の1つの語になるよう、単一引用符で囲む。 */
+function shellQuote(text: string): string {
+  return `'${text.replaceAll("'", `'\\''`)}'`;
 }
 
 /** 標準出力がちょうど1つの JSON（末尾に改行1つ）であることを確かめて読む。 */

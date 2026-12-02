@@ -39,7 +39,7 @@ describe("confirm", () => {
     expect(stderr()).toBe("");
   });
 
-  test("CLI-008: --json で --yes がなければ尋ねずに終了コード 3、confirmation-required", async () => {
+  test("--json で --yes がなければ尋ねずに終了コード 3、confirmation-required", async () => {
     const { io, stderr } = fakeIo("y\n", true);
     const error = await catchCliError(confirm("進めますか?", { io, json: true, yes: false }));
     expect(error.exitCode).toBe(3);
@@ -62,7 +62,7 @@ describe("confirm", () => {
     expect(stderr()).toBe("進めますか? [y/N] ");
   });
 
-  test.each(["n\n", "\n", "no\n", "yess\n", ""])("CLI-014: %j と答えたら終了コード 1、中止しました", async (answer) => {
+  test.each(["n\n", "\n", "no\n", "yess\n", ""])("%j と答えたら終了コード 1、中止しました", async (answer) => {
     const { io } = fakeIo(answer, true);
     const error = await catchCliError(confirm("進めますか?", { io, json: false, yes: false }));
     expect(error.exitCode).toBe(1);

@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { configPath, readConfig, resolveUsername } from "../config.js";
+import { confirm } from "../confirm.js";
 import { CliError, ExitCode, UsageError } from "../errors.js";
 import { findChrome } from "../fetch/chrome.js";
 import { writeFileAtomic } from "../files.js";
@@ -33,6 +34,17 @@ import { SCRIPT_FILE } from "../target.js";
 import type { Command, CommandContext, OptionValues } from "./types.js";
 
 export const LANG_IGNORED_WARNING = "注意: この資料は複数の言語を持たないため --lang は使いません";
+
+/** 他人の資料かもしれないときの確認の問い（`confirm` が末尾に ` [y/N] ` を付ける）。 */
+const OTHERS_DECK_QUESTION = "この資料を取得して動画にしてよいですか?";
+
+/** 他人の資料かもしれないときの注意（docs/spec/fetch.md の「他人の資料かもしれないときの注意」）。2行を `\n` でつなぐ。 */
+export function othersDeckWarning(url: string, user: string): string {
+  return [
+    `注意: この資料（${url}）の作者は @${user} です。banger.page の規約では、資料の著作権は作者に残り、`,
+    "第三者による再利用は許諾されていません（https://banger.page/terms）。動画にして公開してよいか、作者の許諾を確かめてください。",
+  ].join("\n");
+}
 
 export const fetchCommand: Command = {
   name: "fetch",
@@ -77,7 +89,7 @@ type FetchResult = { dir: string; script: string; slides: number; source: PageIn
 type InfoInput = { deckHtml: string; lang: string };
 
 /** 資料の URL を取得する（docs/spec/fetch.md）。 */
-async function fetchPublished({ io, out, values, json }: CommandContext, target: string): Promise<FetchResult> {
+async function fetchPublished({ io, out, values, json, yes }: CommandContext, target: string): Promise<FetchResult> {
   const ref = parseDeckUrl(target);
   const workDir = resolveWorkDir(values, ref.user, ref.slug);
   const requestedLang = stringOption(values.lang);
@@ -86,6 +98,8 @@ async function fetchPublished({ io, out, values, json }: CommandContext, target:
 
   const version = ref.version ?? (await resolveLatestVersion(pageUrl(ref, io.env)));
   const resolved = { ...ref, version };
+  // 資料の情報（作者と版）を知ったあと、資料のページを開く前に（キャッシュを使うときも）、他人の資料の注意と確認を出す。
+  await confirmOthersDeck({ io, out, json, yes }, ref.user, canonicalUrl(resolved));
   const warn = (text: string) => out.warn(text);
 
   const cached = values.refresh === true ? undefined : await usableCache(workDir, await readCachedSource(workDir, resolved), requestedLang);
@@ -98,7 +112,6 @@ async function fetchPublished({ io, out, values, json }: CommandContext, target:
   } else {
     out.info(`資料のページを開いています: ${canonicalUrl(resolved)}`);
     const page = await openDeckPage({ chromePath, url: pageUrl(resolved, io.env, requestedLang) });
-    // 資料の情報を読んだあと、資料本体を読む前に、他人の資料の注意と確認を差し込む（#7）。
     ({ info, stops } = await drawAndSave(workDir, page, requestedLang, io.env, (text) => out.info(text), warn, ({ lang }) => ({
       url: canonicalUrl({ ...resolved, version: page.meta.version }),
       user: ref.user,
@@ -165,6 +178,21 @@ async function fetchLocal({ io, out, values, json }: CommandContext, target: str
     }
   }
   return writeDraft(out, workDir, info, stops, cached !== undefined);
+}
+
+/**
+ * 資料のユーザー名が使う人のユーザー名と（大文字と小文字を区別せずに）一致しなければ、注意を出して確認する。
+ * 使う人のユーザー名が未設定なら一致しないものとして扱う。確認で進まないときは CliError を投げる。
+ */
+async function confirmOthersDeck(
+  { io, out, json, yes }: Pick<CommandContext, "io" | "out" | "json" | "yes">,
+  user: string,
+  url: string,
+): Promise<void> {
+  const me = resolveUsername(io.env, await readConfig(configPath(io.env)));
+  if (me !== undefined && me.toLowerCase() === user.toLowerCase()) return;
+  out.warn(othersDeckWarning(url, user));
+  await confirm(OTHERS_DECK_QUESTION, { io, json, yes });
 }
 
 /** 手元の資料の作者のユーザー名。`--user` か使う人のユーザー名。どちらもなければ `username-required`。 */
