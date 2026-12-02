@@ -73,6 +73,9 @@ export const fetchCommand: Command = {
 
 type FetchResult = { dir: string; script: string; slides: number; source: PageInfo };
 
+/** 資料の情報を作るときに渡す、読んだ資料本体と使う言語。取り違えないよう名前で渡す。 */
+type InfoInput = { deckHtml: string; lang: string };
+
 /** 資料の URL を取得する（docs/spec/fetch.md）。 */
 async function fetchPublished({ io, out, values, json }: CommandContext, target: string): Promise<FetchResult> {
   const ref = parseDeckUrl(target);
@@ -96,7 +99,7 @@ async function fetchPublished({ io, out, values, json }: CommandContext, target:
     out.info(`資料のページを開いています: ${canonicalUrl(resolved)}`);
     const page = await openDeckPage({ chromePath, url: pageUrl(resolved, io.env, requestedLang) });
     // 資料の情報を読んだあと、資料本体を読む前に、他人の資料の注意と確認を差し込む（#7）。
-    ({ info, stops } = await drawAndSave(workDir, page, requestedLang, io.env, (text) => out.info(text), warn, (lang) => ({
+    ({ info, stops } = await drawAndSave(workDir, page, requestedLang, io.env, (text) => out.info(text), warn, ({ lang }) => ({
       url: canonicalUrl({ ...resolved, version: page.meta.version }),
       user: ref.user,
       slug: ref.slug,
@@ -126,7 +129,7 @@ async function fetchLocal({ io, out, values, json }: CommandContext, target: str
   const warn = (text: string) => out.warn(text);
 
   const hash = await contentHash(deck.dir);
-  const makeInfo = (deckHtml: string, lang: string): PageInfo => ({
+  const makeInfo = ({ deckHtml, lang }: InfoInput): PageInfo => ({
     url,
     user,
     slug,
@@ -144,7 +147,7 @@ async function fetchLocal({ io, out, values, json }: CommandContext, target: str
   let stops: DeckStop[];
   if (cached !== undefined) {
     // 中身が同じなら描き直さず、source の url・user・slug・title・author・fetchedAt を今回のもので書き直す。
-    info = makeInfo(cached.deckHtml, cached.info.lang);
+    info = makeInfo({ deckHtml: cached.deckHtml, lang: cached.info.lang });
     stops = cachedStops(cached, requestedLang, warn);
     await writeFileAtomic(join(workDir, SOURCE_DIR, PAGE_JSON), formatPageJson(info));
     out.info(`保存した資料本体と画像を使います: ${join(workDir, SOURCE_DIR)}`);
@@ -259,7 +262,7 @@ async function drawAndSave(
   env: NodeJS.ProcessEnv,
   info: (text: string) => void,
   warn: (text: string) => void,
-  makeInfo: (deckHtml: string, lang: string) => PageInfo,
+  makeInfo: (input: InfoInput) => PageInfo,
 ): Promise<{ info: PageInfo; stops: DeckStop[] }> {
   let created: string | undefined;
   let tmpSlides: string | undefined;
@@ -269,7 +272,7 @@ async function drawAndSave(
     const lang = chooseLang(deck, requestedLang, warn);
     const stops = deck.stops(deck.languages === undefined ? undefined : lang);
     checkStopCount(stops.length);
-    const pageInfo = makeInfo(deckHtml, lang);
+    const pageInfo = makeInfo({ deckHtml, lang });
     created = await mkdir(workDir, { recursive: true });
     tmpSlides = await mkdtemp(join(workDir, `.${SLIDES_DIR}-`));
     info(`スライドを画像にしています（${stops.length} 枚）`);
