@@ -126,7 +126,7 @@ export interface DrawOptions {
  * 資料本体 `frame` を、ストップごとに `dir/<3桁の番号>.png` に描く。
  * `frame` が資料のページの `iframe#deck` なら、`iframe#deck` を画面いっぱいに広げてから描く。
  * 手元の資料（`frame` がページそのもの）なら、1920x1080 の画面そのものを描く
- * （docs/adr/2026-12-02-upload-local-source-url.md）。
+ * （docs/adr/2026-12-02-fetch-local-deck-folder.md）。
  * 描けないストップがあれば `snapshot-failed` の誤りを投げる。
  */
 export async function drawStops(page: Page, frame: Frame, options: DrawOptions): Promise<void> {
