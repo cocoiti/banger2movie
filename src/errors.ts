@@ -41,7 +41,3 @@ export class UsageError extends CliError {
     this.name = "UsageError";
   }
 }
-
-export function notImplemented(commandName: string): CliError {
-  return new CliError("not-implemented", `${commandName} はまだ実装されていません`, ExitCode.failure);
-}

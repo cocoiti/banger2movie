@@ -21,11 +21,19 @@ export function assertConfigKey(key: string): asserts key is ConfigKey {
   }
 }
 
-/** 設定ファイルのパス。`XDG_CONFIG_HOME` が空かなければ `$HOME/.config` の下。 */
-export function configPath(env: NodeJS.ProcessEnv): string {
+/**
+ * 設定のフォルダ。`$XDG_CONFIG_HOME/banger2movie`（`XDG_CONFIG_HOME` が空かなければ `$HOME/.config/banger2movie`）。
+ * 設定ファイルのほか、YouTube のクライアントの情報とトークンも置く（docs/spec/upload.md の「用語」）。
+ */
+export function configDir(env: NodeJS.ProcessEnv): string {
   const xdg = env.XDG_CONFIG_HOME;
   const base = xdg !== undefined && xdg !== "" ? xdg : join(env.HOME || homedir(), ".config");
-  return join(base, "banger2movie", "config.yaml");
+  return join(base, "banger2movie");
+}
+
+/** 設定ファイルのパス（設定のフォルダの `config.yaml`）。 */
+export function configPath(env: NodeJS.ProcessEnv): string {
+  return join(configDir(env), "config.yaml");
 }
 
 /** 設定ファイルを読む。なければ空の設定を返す。 */

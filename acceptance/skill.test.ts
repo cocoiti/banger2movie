@@ -146,12 +146,12 @@ describe("スキルの中身", () => {
 });
 
 describe("skill install の資料の取り方", () => {
-  test("SKILL-015: 手元のフォルダを fetch に渡すこと・MCP の get と include_html・list・--url・--user・username-required・MCP で取れない資料・--url での入れ直しが書かれている", async () => {
+  test("SKILL-015: 手元のフォルダを fetch に渡すこと・MCP の get と include_html・list・--url・--user・username-required・MCP で取れない資料・source.url を直して render をやり直すことが書かれている", async () => {
     const text = await installedSkill();
     expect(text).toMatch(/banger2movie fetch <[^>]*(フォルダ|パス)[^>]*>/);
     for (const part of ["get", "include_html", "list", "--url", "--user", "username-required"]) expect(text, part).toContain(part);
     expect(text).toMatch(/一度も上げていない[^\n]*(MCP|取れ)/);
-    expect(text).toMatch(/YouTube に上げる前[^\n]*--url|--url[^\n]*YouTube に上げる前/);
+    expect(text).toMatch(/YouTube に上げる前[^\n]*source\.url[^\n]*render/);
   });
 });
 
