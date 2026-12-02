@@ -14,6 +14,10 @@ export interface PageInfo {
   lang: string;
   author: string;
   fetchedAt: string;
+  /** 手元の資料なら true（docs/spec/fetch.md の「手元の資料の情報」）。資料の URL では書かない。 */
+  local?: true;
+  /** 手元の資料の中身から求めた SHA-256（16進の小文字）。手元の資料のときだけ。 */
+  contentHash?: string;
 }
 
 export const SOURCE_DIR = "source";
@@ -23,9 +27,9 @@ export const SLIDES_DIR = "slides";
 
 export const DRAFT_COMMENT = " 各スライドの narration（台本）を書いてから、banger2movie render <このフォルダ> を実行してください。";
 
-/** page.json の中身。キーは SPEC の順、インデント 2、末尾に改行。 */
+/** page.json の中身。キーは SPEC の順、インデント 2、末尾に改行。手元の資料では末尾に `local`・`contentHash` を足す。 */
 export function formatPageJson(info: PageInfo): string {
-  const ordered: PageInfo = {
+  const ordered: Record<string, unknown> = {
     url: info.url,
     user: info.user,
     slug: info.slug,
@@ -35,6 +39,10 @@ export function formatPageJson(info: PageInfo): string {
     author: info.author,
     fetchedAt: info.fetchedAt,
   };
+  if (info.local === true) {
+    ordered.local = true;
+    ordered.contentHash = info.contentHash;
+  }
   return `${JSON.stringify(ordered, null, 2)}\n`;
 }
 
@@ -60,6 +68,7 @@ export function formatDraftScript(info: PageInfo, stops: readonly DeckStop[]): s
       title: info.title,
       author: info.author,
       lang: info.lang,
+      ...(info.local === true ? { local: true } : {}),
     },
     video: { ...DEFAULTS.video },
     voice: { ...DEFAULTS.voice },

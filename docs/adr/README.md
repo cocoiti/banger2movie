@@ -62,7 +62,7 @@ related: [docs/spec/video.md, src/render.ts]
 |---------|-----------|------|
 | cli | 1 | [index/cli.md](index/cli.md) |
 | cross | 2 | [index/cross.md](index/cross.md) |
-| fetch | 3 | [index/fetch.md](index/fetch.md) |
+| fetch | 4 | [index/fetch.md](index/fetch.md) |
 | operations | 1 | [index/operations.md](index/operations.md) |
 | snapshot | 2 | [index/snapshot.md](index/snapshot.md) |
 | tts | 1 | [index/tts.md](index/tts.md) |

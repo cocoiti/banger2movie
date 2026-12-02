@@ -49,6 +49,7 @@ describe("validateScript", () => {
         title: "題名",
         author: "Alice",
         lang: "ja",
+        local: false,
       },
       video: { width: 1920, height: 1080, fps: 30 },
       voice: { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1 },
@@ -217,10 +218,29 @@ slides:
     expect(result.errors).toEqual([{ path, message }]);
   });
 
-  test("source.version は1以上の整数", async () => {
-    const text = script(ONE_SLIDE, `version: 1\n${SOURCE.replace("version: 2", "version: 0")}`);
+  test.each([
+    ["source.local がない", ""],
+    ["source.local が false", "  local: false\n"],
+  ])("%s なら source.version は1以上の整数", async (_name, local) => {
+    const text = script(ONE_SLIDE, `version: 1\n${SOURCE.replace("version: 2", "version: 0")}${local}`);
     expect((await validateScript(text, dir)).errors).toEqual([
-      { path: "source.version", message: "1 以上の整数にしてください（0）" },
+      { path: "source.version", message: "1 以上の整数（0 は source.local が true のときだけ）にしてください（0）" },
+    ]);
+  });
+
+  test("source.local が true なら source.version の 0 を認め、負の数は誤りにする", async () => {
+    const ok = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE.replace("version: 2", "version: 0")}  local: true\n`), dir);
+    expect(ok.errors).toEqual([]);
+    expect(ok.script?.source).toMatchObject({ version: 0, local: true });
+    const negative = script(ONE_SLIDE, `version: 1\n${SOURCE.replace("version: 2", "version: -1")}  local: true\n`);
+    expect((await validateScript(negative, dir)).errors).toEqual([{ path: "source.version", message: "0 以上の整数にしてください（-1）" }]);
+  });
+
+  test("source.local が真偽値でなければ誤りにし、source.version の 0 も認めない", async () => {
+    const text = script(ONE_SLIDE, `version: 1\n${SOURCE.replace("version: 2", "version: 0")}  local: "yes"\n`);
+    expect((await validateScript(text, dir)).errors).toEqual([
+      { path: "source.local", message: 'true か false にしてください（"yes"）' },
+      { path: "source.version", message: "1 以上の整数（0 は source.local が true のときだけ）にしてください（0）" },
     ]);
   });
 
