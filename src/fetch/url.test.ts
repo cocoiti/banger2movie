@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { UsageError } from "../errors.js";
-import { canonicalUrl, connectOrigin, pageUrl, parseDeckUrl } from "./url.js";
+import { canonicalUrl, connectOrigin, deckUrl, pageUrl, parseDeckUrl } from "./url.js";
 
 describe("parseDeckUrl", () => {
   test.each([
@@ -50,6 +50,13 @@ describe("parseDeckUrl", () => {
 describe("URL を組み立てる", () => {
   test("正規の URL は https://banger.page の版付きの形", () => {
     expect(canonicalUrl({ user: "alice", slug: "talk", version: 2 })).toBe("https://banger.page/alice/talk/v/2");
+  });
+
+  test.each([
+    ["https://banger.page/alice/talk/?x=1#stop=3", "https://banger.page/alice/talk"],
+    ["https://banger.page/Alice/talk/v/2/", "https://banger.page/Alice/talk/v/2"],
+  ])("%s を読み直した資料の URL は、末尾の /・クエリ・# を除いた %s", (input, expected) => {
+    expect(deckUrl(parseDeckUrl(input))).toBe(expected);
   });
 
   test("開く先は BANGER2MOVIE_BANGER_ORIGIN の origin に替わる", () => {

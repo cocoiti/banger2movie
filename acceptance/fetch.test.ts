@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import { readPng } from "./helpers/png.js";
+import { LOCAL_COLORS, writeLocalDeck } from "./helpers/local-deck.js";
 import { chromePathForTests, deckHtml, MockBanger } from "./helpers/banger.js";
 import { parseSingleJson, Sandbox, type CliResult } from "./helpers/cli.js";
 
@@ -393,4 +394,144 @@ describe("キャッシュと版", () => {
     },
     BROWSER_TIMEOUT,
   );
+});
+
+describe("手元の資料", () => {
+  let deck: string;
+
+  beforeEach(async () => {
+    deck = await writeLocalDeck(join(sandbox.root, "decks", "my-deck"));
+  });
+
+  function fetchLocal(extra: string[] = [], env: Record<string, string> = {}, target = deck): Promise<CliResult> {
+    return fetchDeck(target, extra, env);
+  }
+
+  async function fetchLocalJson(extra: string[] = [], target = deck) {
+    const result = await fetchLocal([...extra, "--json"], {}, target);
+    return { ...result, json: parseSingleJson(result.stdout) as unknown as FetchJson };
+  }
+
+  test(
+    "FETCH-025: --user 付きで取得すると、要求 0 回で画像・deck.html・script.yaml ができ、source が手元の資料の値になる",
+    async () => {
+      const result = await fetchLocal(["--user", "alice"]);
+      expect(result.code, result.stderr).toBe(0);
+      expect(banger.count()).toBe(0);
+      for (const n of ["001", "002", "003"]) {
+        const image = await readPng(join(work, "slides", `${n}.png`));
+        expect([image.width, image.height]).toEqual([1920, 1080]);
+      }
+      expect(await readFile(join(work, "source", "deck.html"), "utf8")).toContain("<bang-root");
+      const draft = parse(await readFile(join(work, "script.yaml"), "utf8")) as { source: Record<string, unknown>; slides: unknown[] };
+      expect(draft.slides).toHaveLength(3);
+      expect(draft.source.user).toBe("alice");
+      expect(String(draft.source.url).startsWith("local:")).toBe(true);
+      expect(draft.source.version).toBe(0);
+      expect(draft.source.local).toBe(true);
+      const validated = await sandbox.run(["validate", work, "--json"]);
+      expect(validated.code, validated.stdout).toBe(0);
+    },
+    BROWSER_TIMEOUT,
+  );
+
+  test("FETCH-026: ユーザー名がなく --user もないと username-required で 2、script.yaml を作らない", async () => {
+    const { code, json } = await fetchLocalJson();
+    expect(code).toBe(2);
+    expect(json.error.code).toBe("username-required");
+    expect(await exists(join(work, "script.yaml"))).toBe(false);
+  });
+
+  test(
+    "FETCH-027: --url を渡すと page.json と script.yaml の source.url がその URL になる",
+    async () => {
+      const { code } = await fetchLocalJson(["--user", "alice", "--url", "https://banger.page/alice/talk"]);
+      expect(code).toBe(0);
+      expect((await readPageJson()).url).toBe("https://banger.page/alice/talk");
+      const draft = parse(await readFile(join(work, "script.yaml"), "utf8")) as { source: { url: string } };
+      expect(draft.source.url).toBe("https://banger.page/alice/talk");
+    },
+    BROWSER_TIMEOUT,
+  );
+
+  test("FETCH-028: --url が資料の URL の形でなければ unsupported-url で 2、script.yaml を作らない", async () => {
+    const { code, json } = await fetchLocalJson(["--user", "alice", "--url", "https://example.com/x"]);
+    expect(code).toBe(2);
+    expect(json.error.code).toBe("unsupported-url");
+    expect(await exists(join(work, "script.yaml"))).toBe(false);
+  });
+
+  test(
+    "FETCH-029: ユーザー名が bob でも --user alice --json なら、確認なしで 0 になり他人の資料の注意が出ない",
+    async () => {
+      expect((await sandbox.run(["config", "set", "username", "bob"])).code).toBe(0);
+      const { code, stderr, json } = await fetchLocalJson(["--user", "alice"]);
+      expect(code, stderr).toBe(0);
+      expect(stderr).not.toContain("https://banger.page/terms");
+      expect(JSON.stringify(json.warnings ?? [])).not.toContain("https://banger.page/terms");
+    },
+    BROWSER_TIMEOUT,
+  );
+
+  test(
+    "FETCH-030: --force で取り直すと、同じ中身なら画像が変わらず、index.html を変えると描き直して contentHash が変わる",
+    async () => {
+      expect((await fetchLocal(["--user", "alice"])).code).toBe(0);
+      const first = join(work, "slides", "001.png");
+      const old = new Date(Date.now() - 3_600_000);
+      await utimes(first, old, old);
+      const before = (await stat(first)).mtimeMs;
+      const hash = (await readPageJson()).contentHash;
+      expect(typeof hash).toBe("string");
+      expect((await fetchLocal(["--user", "alice", "--force"])).code).toBe(0);
+      expect((await stat(first)).mtimeMs).toBe(before);
+      expect((await readPageJson()).contentHash).toBe(hash);
+
+      const changed: readonly (readonly [number, number, number])[] = [[250, 140, 0], LOCAL_COLORS[1]!, LOCAL_COLORS[2]!];
+      await writeLocalDeck(deck, { colors: changed });
+      const result = await fetchLocal(["--user", "alice", "--force"]);
+      expect(result.code, result.stderr).toBe(0);
+      expect((await stat(first)).mtimeMs).not.toBe(before);
+      const center = (await readPng(first)).pixel(960, 540);
+      expect(Math.abs(center[0] - 250)).toBeLessThanOrEqual(8);
+      expect(Math.abs(center[2] - 0)).toBeLessThanOrEqual(8);
+      expect((await readPageJson()).contentHash).not.toBe(hash);
+    },
+    BROWSER_TIMEOUT * 3,
+  );
+
+  test(
+    "FETCH-032: deck.json の slug と <title> の接尾辞を除いた題名を使い、deck.json がなければフォルダ名が slug",
+    async () => {
+      const withJson = await writeLocalDeck(join(sandbox.root, "decks", "other"), { slug: "talk", title: "My Talk — banger.page" });
+      expect((await fetchLocal(["--user", "alice"], {}, withJson)).code).toBe(0);
+      const page = await readPageJson();
+      expect(page.slug).toBe("talk");
+      expect(page.title).toBe("My Talk");
+
+      expect((await fetchLocal(["--user", "alice", "--force"])).code).toBe(0);
+      expect((await readPageJson()).slug).toBe("my-deck");
+    },
+    BROWSER_TIMEOUT * 2,
+  );
+
+  test("FETCH-033: 存在しないパスと index.html のないフォルダは target-not-found で 2、script.yaml を作らない", async () => {
+    const empty = join(sandbox.root, "decks", "empty");
+    await mkdir(empty, { recursive: true });
+    for (const target of [join(sandbox.root, "decks", "nothing"), empty]) {
+      const { code, json } = await fetchLocalJson(["--user", "alice"], target);
+      expect(code, target).toBe(2);
+      expect(json.error.code, target).toBe("target-not-found");
+      expect(await exists(join(work, "script.yaml")), target).toBe(false);
+    }
+  });
+
+  test("FETCH-034: 資料の URL に --user・--url を付けると usage-error で 2、ページにアクセスしない", async () => {
+    for (const extra of [["--user", "alice"], ["--url", "https://banger.page/alice/talk"]]) {
+      const { code, json } = await fetchJson("https://banger.page/alice/talk/v/2", extra);
+      expect(code, extra.join(" ")).toBe(2);
+      expect(json.error.code, extra.join(" ")).toBe("usage-error");
+    }
+    expect(banger.count()).toBe(0);
+  });
 });

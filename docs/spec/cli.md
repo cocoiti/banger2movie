@@ -16,7 +16,7 @@
 
 | コマンド | 内容 | 領域 |
 |---|---|---|
-| `banger2movie fetch <URL> [--out <dir>] [--lang <言語>] [--refresh] [--force] [--yes] [--json]` | 資料を取得し、画像と `script.yaml` の下書きを作る | [fetch.md](fetch.md)・[snapshot.md](snapshot.md) |
+| `banger2movie fetch <URL\|パス> [--out <dir>] [--lang <言語>] [--url <URL>] [--user <名前>] [--refresh] [--force] [--yes] [--json]` | 資料（URL か手元の資料のフォルダ）を取得し、画像と `script.yaml` の下書きを作る。`--url`・`--user` は手元の資料のときだけ | [fetch.md](fetch.md)・[snapshot.md](snapshot.md) |
 | `banger2movie validate <target> [--json]` | `script.yaml` を検証する | [script.md](script.md) |
 | `banger2movie render <target> [--json]` | 音声と動画を作る | [tts.md](tts.md)・[video.md](video.md) |
 | `banger2movie upload <target> [--privacy private\|unlisted\|public] [--yes] [--json]` | YouTube に上げる | [upload.md](upload.md) |

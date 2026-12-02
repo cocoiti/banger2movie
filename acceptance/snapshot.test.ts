@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { chromePathForTests, deckHtml, MockBanger } from "./helpers/banger.js";
 import { parseSingleJson, Sandbox, type CliResult } from "./helpers/cli.js";
 import { readPng } from "./helpers/png.js";
+import { writeLocalDeck } from "./helpers/local-deck.js";
 
 const BROWSER_TIMEOUT = 60_000;
 
@@ -203,5 +204,26 @@ describe("描けなかったとき", () => {
       expect(await snapshot()).toEqual(before);
     },
     BROWSER_TIMEOUT * 2,
+  );
+});
+
+describe("手元の資料の画像", () => {
+  test(
+    "SNAP-011: 背景色の違う3ストップの手元の資料は、1920x1080 で中心がストップの背景色になる",
+    async () => {
+      const colors = [RED, GREEN, BLUE];
+      const deck = await writeLocalDeck(join(sandbox.root, "decks", "colors"), { colors });
+      const result = await sandbox.run(["fetch", deck, "--out", work, "--user", "alice"], {
+        env: { BANGER2MOVIE_BANGER_ORIGIN: banger.pageOrigin, CHROME_PATH: chromePath },
+      });
+      expect(result.code, result.stderr).toBe(0);
+      for (const [i, color] of colors.entries()) {
+        const image = await readPng(slide(i + 1));
+        expect([image.width, image.height]).toEqual([1920, 1080]);
+        const center = image.pixel(960, 540);
+        for (const c of [0, 1, 2]) expect(Math.abs((center[c] as number) - color[c]!), `slide ${i + 1}`).toBeLessThanOrEqual(8);
+      }
+    },
+    BROWSER_TIMEOUT,
   );
 });
