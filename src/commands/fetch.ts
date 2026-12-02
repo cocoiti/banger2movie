@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { CliError } from "../errors.js";
 import { findChrome } from "../fetch/chrome.js";
+import { writeFileAtomic } from "../files.js";
 import { commitSlides, hasAllSlides, readCachedSource } from "../fetch/cache.js";
 import { readDeck, type Deck, type DeckStop } from "../fetch/deck-text.js";
 import {
@@ -9,7 +10,6 @@ import {
   PAGE_JSON,
   SLIDES_DIR,
   SOURCE_DIR,
-  writeFileAtomic,
   writeSource,
   type PageInfo,
 } from "../fetch/draft.js";

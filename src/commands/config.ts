@@ -6,7 +6,10 @@ export const configCommand: Command = {
   name: "config",
   summary: "設定を読み書きする",
   usage: ["config get <key> [--json]", "config set <key> <value> [--json]"],
-  optionHelp: ["使えるキー: username（使う人自身の banger.page のユーザー名）"],
+  optionHelp: [
+    "使えるキー: username（使う人自身の banger.page のユーザー名）",
+    "            voicevoxUrl（VOICEVOX エンジンの URL。環境変数 VOICEVOX_URL が優先）",
+  ],
   options: {},
   async run({ positionals, io, out }) {
     const [sub, key, value, ...rest] = positionals;

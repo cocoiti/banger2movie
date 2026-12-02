@@ -48,6 +48,13 @@ describe("readConfig と writeConfigValue", () => {
     expect(text).toContain("other: 1");
   });
 
+  test("voicevoxUrl も書いて読み戻せる", async () => {
+    const path = join(dir, "config.yaml");
+    await writeConfigValue(path, "username", "alice");
+    await writeConfigValue(path, "voicevoxUrl", "http://127.0.0.1:50999");
+    expect(await readConfig(path)).toEqual({ username: "alice", voicevoxUrl: "http://127.0.0.1:50999" });
+  });
+
   test("空のファイルは空の設定として扱う", async () => {
     const path = join(dir, "config.yaml");
     await writeFile(path, "");

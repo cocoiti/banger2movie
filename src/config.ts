@@ -5,7 +5,7 @@ import { Document, isMap, parseDocument } from "yaml";
 import { CliError, ExitCode, UsageError } from "./errors.js";
 
 /** 設定のキー（docs/spec/cli.md の「設定」）。 */
-export const CONFIG_KEYS = ["username"] as const;
+export const CONFIG_KEYS = ["username", "voicevoxUrl"] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 export type Config = Partial<Record<ConfigKey, string>>;
 
