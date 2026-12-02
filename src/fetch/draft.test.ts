@@ -33,7 +33,31 @@ describe("formatPageJson", () => {
   });
 });
 
+const LOCAL: PageInfo = { ...INFO, url: "local:/tmp/decks/talk", version: 0, local: true, contentHash: "a".repeat(64) };
+
+describe("formatPageJson（手元の資料）", () => {
+  test("末尾に local・contentHash を足す", () => {
+    expect(Object.keys(JSON.parse(formatPageJson(LOCAL)))).toEqual([
+      "url", "user", "slug", "version", "title", "lang", "author", "fetchedAt", "local", "contentHash",
+    ]);
+  });
+});
+
 describe("formatDraftScript", () => {
+  test("手元の資料では source.version が 0 で、source.lang のあとに local: true を書き、validate を通る", async () => {
+    const text = formatDraftScript(LOCAL, STOPS.slice(0, 1));
+    expect(Object.keys(parse(text).source)).toEqual(["url", "user", "slug", "version", "title", "author", "lang", "local"]);
+    expect(parse(text).source).toMatchObject({ version: 0, local: true });
+    const dir = await mkdtemp(join(tmpdir(), "banger2movie-draft-"));
+    try {
+      await mkdir(join(dir, "slides"));
+      await writeFile(join(dir, slideImagePath(0)), "png");
+      expect((await validateScript(text, dir)).errors).toEqual([]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("先頭のコメント・既定の値・ストップごとのスライドを書く", () => {
     const text = formatDraftScript(INFO, STOPS);
     expect(text.startsWith("# 各スライドの narration（台本）を書いてから、banger2movie render <このフォルダ> を実行してください。\n")).toBe(true);

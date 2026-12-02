@@ -36,6 +36,8 @@ export interface Script {
     title: string;
     author: string;
     lang: string;
+    /** 手元の資料なら true（docs/spec/fetch.md の「手元の資料」）。 */
+    local: boolean;
   };
   video: { width: number; height: number; fps: number };
   voice: { engine: string; speaker: string; style: string; speed: number };
@@ -60,10 +62,11 @@ export const DEFAULTS = {
   voice: { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1.0 },
   pause: 0.5,
   skip: false,
+  local: false,
 } as const;
 
 const ROOT_KEYS = ["version", "source", "video", "voice", "slides"];
-const SOURCE_KEYS = ["url", "user", "slug", "version", "title", "author", "lang"];
+const SOURCE_KEYS = ["url", "user", "slug", "version", "title", "author", "lang", "local"];
 const VIDEO_KEYS = ["width", "height", "fps"];
 const VOICE_KEYS = ["engine", "speaker", "style", "speed"];
 const SLIDE_KEYS = ["image", "text", "notes", "narration", "pause", "skip"];
@@ -265,15 +268,20 @@ function checkSource(source: Record<string, unknown> | undefined, c: Checker): S
   const path = "source";
   if (source !== undefined) c.unknownKeys(source, path, SOURCE_KEYS);
   const required = { required: source !== undefined };
+  const local = c.boolean(s, "local", path) ?? DEFAULTS.local;
+  // 版は 1 以上。手元の資料（source.local が true）だけは版がないので 0 も認める。
+  const versionRange = local
+    ? { label: "0 以上の整数", integer: true, test: (v: number) => v >= 0 }
+    : { label: "1 以上の整数（0 は source.local が true のときだけ）", integer: true, test: (v: number) => v >= 1 };
   return {
     url: c.string(s, "url", path, required) ?? "",
     user: c.string(s, "user", path, required) ?? "",
     slug: c.string(s, "slug", path, required) ?? "",
-    version:
-      c.number(s, "version", path, { label: "1 以上の整数", integer: true, test: (v) => v >= 1 }, source !== undefined) ?? 0,
+    version: c.number(s, "version", path, versionRange, source !== undefined) ?? 0,
     title: c.string(s, "title", path, required) ?? "",
     author: c.string(s, "author", path, required) ?? "",
     lang: c.string(s, "lang", path) ?? DEFAULTS.lang,
+    local,
   };
 }
 

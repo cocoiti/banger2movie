@@ -1,3 +1,4 @@
+import { LOCAL_URL_PREFIX } from "../fetch/local.js";
 import type { Script } from "../script.js";
 
 /**
@@ -6,7 +7,11 @@ import type { Script } from "../script.js";
 
 export const DESCRIPTION_FILE = "description.txt";
 
-/** 説明欄の文章。末尾は改行1つ。`credit` はエンジンのクレジットの文言（例 `VOICEVOX:ずんだもん`）。 */
+/**
+ * 説明欄の文章。末尾は改行1つ。`credit` はエンジンのクレジットの文言（例 `VOICEVOX:ずんだもん`）。
+ * `source.url` が `local:` で始まる（手元の資料）ときは、手元のパスを外に出さないよう `元の資料:` の行を書かない。
+ */
 export function descriptionText(source: Script["source"], credit: string): string {
-  return [source.title, "", `元の資料: ${source.url}`, `作者: ${source.author}（@${source.user}）`, "", credit, ""].join("\n");
+  const sourceLine = source.url.startsWith(LOCAL_URL_PREFIX) ? [] : [`元の資料: ${source.url}`];
+  return [source.title, "", ...sourceLine, `作者: ${source.author}（@${source.user}）`, "", credit, ""].join("\n");
 }

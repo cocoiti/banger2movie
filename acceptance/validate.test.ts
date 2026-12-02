@@ -236,3 +236,30 @@ describe("対象の指定", () => {
     expect((json.error as { code?: unknown }).code).toBe("target-not-found");
   });
 });
+
+describe("手元の資料の版", () => {
+  const localHeader = (extra: string) => `version: 1
+source:
+  url: local:/tmp/decks/talk
+  user: alice
+  slug: talk
+  version: 0
+  title: 題名
+  author: alice
+${extra}`;
+
+  test("SCRIPT-013: source.version 0 は source.local が true のときだけ誤りにならない", async () => {
+    await writeImages("001.png");
+    await writeSlides([{ narration: "a" }], localHeader("  local: true\n"));
+    const ok = await validateJson();
+    expect(ok.code).toBe(0);
+    expect(ok.json.errors).toEqual([]);
+
+    for (const extra of ["", "  local: false\n"]) {
+      await writeSlides([{ narration: "a" }], localHeader(extra));
+      const { code, json } = await validateJson();
+      expect(code, extra).toBe(1);
+      expect(json.errors.map((e) => e.path), extra).toContain("source.version");
+    }
+  });
+});
