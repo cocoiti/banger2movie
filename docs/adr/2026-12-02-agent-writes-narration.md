@@ -30,3 +30,4 @@ related: [docs/spec/cli.md, docs/spec/script.md, docs/spec/skill.md, docs/spec/v
 - GEN-001〜014 と docs/spec/generate.md、VIDEO-008（`render` が LLM を呼ばない）、CLI-002（`generate` を含む `--help`）は欠番。CLI-018・CLI-019 で置き換える。
 - `src/commands/generate.ts` を消し、コマンドの一覧（`src/commands/index.ts`）から外した。
 - 2026-12-02-yaml-library の related にある docs/spec/generate.md は消えたファイルを指す（ADR の本文は書き換えない）。
+- 2026-12-02-yaml-library の本文にある `generate` の書き戻しは起きなくなるが、決定（コメントと並びを保って書き戻す）は `config set` のために変わらない。
