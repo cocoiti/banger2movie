@@ -40,12 +40,13 @@ describe("run", () => {
     expect(await exec("--version")).toEqual({ code: 0, stdout: `${packageVersion()}\n`, stderr: "" });
   });
 
-  test("--help は全コマンドを出す", async () => {
+  test("--help は全コマンドを出し、generate は出さない", async () => {
     const { code, stdout } = await exec("--help");
     expect(code).toBe(0);
-    for (const name of ["fetch", "validate", "generate", "render", "upload", "skill", "config"]) {
+    for (const name of ["fetch", "validate", "render", "upload", "skill", "config"]) {
       expect(stdout).toContain(name);
     }
+    expect(stdout).not.toContain("generate");
   });
 
   test("引数なしは使い方を標準エラーに出して 2", async () => {
@@ -70,12 +71,18 @@ describe("run", () => {
     expect(stdout).toBe(`${JSON.stringify({ ok: false, error: { code: "usage-error", message: "不明なコマンド: nope" } })}\n`);
   });
 
+  test("generate は知らないコマンドとして 2", async () => {
+    const { code, stdout, stderr } = await exec("generate", "work");
+    expect(code).toBe(2);
+    expect(stdout).toBe("");
+    expect(stderr.split("\n")[0]).toBe("不明なコマンド: generate");
+  });
+
   test("コマンドの前の知らないオプションは 2", async () => {
     expect((await exec("--nope")).code).toBe(2);
   });
 
   test.each([
-    ["generate", "work"],
     ["upload", "work"],
     ["skill", "install"],
     ["skill", "uninstall"],
@@ -88,7 +95,7 @@ describe("run", () => {
     });
   });
 
-  test.each(["fetch", "validate", "generate", "render", "upload", "skill", "config"])(
+  test.each(["fetch", "validate", "render", "upload", "skill", "config"])(
     "%s --help は使い方を出して 0",
     async (name) => {
       const { code, stdout } = await exec(name, "--help");
@@ -125,7 +132,6 @@ describe("run", () => {
     [["validate", "a", "b"], "余分な引数: b"],
     [["fetch", "u", "--bogus"], "不明なオプション: --bogus"],
     [["fetch", "u", "--out"], undefined],
-    [["generate", "w", "--length", "huge"], undefined],
     [["upload", "w", "--privacy", "secret"], undefined],
     [["skill", "nope"], "不明なサブコマンド: skill nope"],
     [["skill", "uninstall", "--yes"], undefined],
@@ -143,7 +149,7 @@ describe("run", () => {
   });
 
   test("選べる値のオプションは正しい値なら通る", async () => {
-    const { code, stdout } = await exec("generate", "w", "--length", "short", "--json");
+    const { code, stdout } = await exec("upload", "w", "--privacy", "public", "--json");
     expect(code).toBe(1);
     expect(JSON.parse(stdout).error.code).toBe("not-implemented");
   });

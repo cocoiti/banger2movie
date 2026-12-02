@@ -21,7 +21,7 @@ export const validateCommand: Command = {
 
 /**
  * 検証の誤りがあれば、誤りを標準エラーに出して `invalid-script` で終える（`--json` なら `errors` と `missingNarration` を出力に足す）。
- * validate のほか、generate・render の前提の確認でも使う。
+ * validate のほか、render の前提の確認でも使う。
  * @returns 誤りがないときの台本と未記入のスライド
  */
 export function assertNoScriptErrors(

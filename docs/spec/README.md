@@ -21,7 +21,7 @@
 
 ```
 banger2movie fetch <URL>   → 資料を取得し、スライドの画像と script.yaml の下書きを作る
-（エージェントか人が script.yaml の台本を書く、または banger2movie generate で LLM に書かせる）
+（エージェントか人が script.yaml の台本を書く）
 banger2movie render <dir>  → 台本から音声と動画（video.mp4）を作る
 （人が動画を確かめる）
 banger2movie upload <dir>  → YouTube に上げる
@@ -35,7 +35,6 @@ banger2movie upload <dir>  → YouTube に上げる
 | [fetch.md](fetch.md) | `FETCH` | 資料の取得（URL の受け付け、資料本体の取得とキャッシュ、ストップごとのテキスト、他人の資料の注意） |
 | [snapshot.md](snapshot.md) | `SNAP` | スライドの画像化（ストップごとの 1920x1080 の PNG） |
 | [script.md](script.md) | `SCRIPT` | 中間ファイル `script.yaml` の形と検証（`validate`、`fetch` が作る下書き） |
-| [generate.md](generate.md) | `GEN` | LLM での台本づくり（`generate`、プロンプト、プロバイダーの差し替え） |
 | [tts.md](tts.md) | `TTS` | 読み上げ（VOICEVOX、エンジンの差し替え、音声のキャッシュ） |
 | [video.md](video.md) | `VIDEO` | 動画の組み立て（`render`、ffmpeg、説明欄の文章とクレジット） |
 | [upload.md](upload.md) | `UPLOAD` | YouTube へのアップロード（`upload`、OAuth、公開範囲、確認） |
