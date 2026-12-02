@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 2026-12-02-node-22-minimum
 domain: fetch
 summary: ヘッドレスブラウザの操作には puppeteer-core 24 系を使い、ブラウザ本体は同梱せずシステムの Chrome か Chromium を CDP で動かす
 related: [docs/spec/fetch.md, docs/spec/snapshot.md, src/fetch/page.ts, src/fetch/chrome.ts, package.json]

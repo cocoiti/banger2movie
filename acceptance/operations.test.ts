@@ -16,7 +16,36 @@ async function workflowFiles(): Promise<string[]> {
 
 interface Workflow {
   on?: { push?: { branches?: string[] } | null; pull_request?: unknown };
-  jobs?: Record<string, { "runs-on"?: string; steps?: { run?: string }[] }>;
+  jobs?: Record<
+    string,
+    {
+      "runs-on"?: string;
+      strategy?: { matrix?: Record<string, unknown> };
+      steps?: { run?: string; with?: { "node-version"?: unknown } }[];
+    }
+  >;
+}
+
+interface PackageJson {
+  engines?: { node?: string };
+  devDependencies?: Record<string, string>;
+}
+
+interface Dependabot {
+  updates?: {
+    "package-ecosystem"?: string;
+    ignore?: { "dependency-name"?: string; "update-types"?: string[] }[];
+  }[];
+}
+
+async function readPackageJson(): Promise<PackageJson> {
+  return JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8")) as PackageJson;
+}
+
+/** "22"・"22.x"・22・"^22.20.7"・">=22.12.0" などの先頭のメジャーの数を返す */
+function majorOf(version: unknown): number {
+  const match = /^\D*(\d+)/.exec(String(version));
+  return match ? Number(match[1]) : Number.NaN;
 }
 
 describe("CI", () => {
@@ -36,6 +65,43 @@ describe("CI", () => {
       }
     }
     expect(matches).not.toEqual([]);
+  });
+
+  test("OPS-009: engines.node は >=22.12.0 で、npm test を流す Node.js の版はすべて 22 以上で 22 を含む", async () => {
+    expect((await readPackageJson()).engines?.node).toBe(">=22.12.0");
+    const versions: unknown[] = [];
+    for (const file of await workflowFiles()) {
+      const workflow = parse(await readFile(file, "utf8")) as Workflow;
+      for (const job of Object.values(workflow.jobs ?? {})) {
+        const steps = job.steps ?? [];
+        if (!steps.some((step) => step.run?.trim() === "npm test")) continue;
+        for (const step of steps) {
+          const nodeVersion = step.with?.["node-version"];
+          if (nodeVersion === undefined) continue;
+          const matrixKey = /^\$\{\{\s*matrix\.([\w-]+)\s*\}\}$/.exec(String(nodeVersion))?.[1];
+          if (matrixKey === undefined) {
+            versions.push(nodeVersion);
+          } else {
+            const values = job.strategy?.matrix?.[matrixKey];
+            versions.push(...(Array.isArray(values) ? values : [values]));
+          }
+        }
+      }
+    }
+    const majors = versions.map(majorOf);
+    expect(majors).toContain(22);
+    for (const major of majors) expect(major).toBeGreaterThanOrEqual(22);
+  });
+
+  test("OPS-010: @types/node のメジャーは engines.node の最低版のメジャーと同じで、Dependabot は @types/node のメジャーの更新を無視する", async () => {
+    const pkg = await readPackageJson();
+    expect(majorOf(pkg.engines?.node)).toBe(22);
+    expect(majorOf(pkg.devDependencies?.["@types/node"])).toBe(22);
+
+    const dependabot = parse(await readFile(join(repoRoot, ".github", "dependabot.yml"), "utf8")) as Dependabot;
+    const npm = (dependabot.updates ?? []).find((update) => update["package-ecosystem"] === "npm");
+    const typesNode = (npm?.ignore ?? []).filter((rule) => rule["dependency-name"] === "@types/node");
+    expect(typesNode.flatMap((rule) => rule["update-types"] ?? [])).toContain("version-update:semver-major");
   });
 
   test("OPS-002: ワークフローのどのファイルにも secrets. がない", async () => {

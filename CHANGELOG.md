@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `upload`: upload `video.mp4` to YouTube. Authorization uses OAuth with a loopback redirect and PKCE; tokens are stored and refreshed. Videos are private by default.
 - `skill install` / `skill uninstall`: install the banger2movie skill so a coding agent (Claude Code) can write the narration and drive the commands.
 - A notice and a confirmation when fetching a deck made by someone else.
+- Requires Node.js 22.12 or later.
 - `config` for settings such as `username` and `voicevoxUrl`, and `--json` output with documented exit codes.
 
 [Unreleased]: https://github.com/cocoiti/banger2movie/commits/main
