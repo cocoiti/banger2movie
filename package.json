@@ -2,7 +2,25 @@
   "name": "banger2movie",
   "version": "0.1.0",
   "description": "Turn a banger.page presentation into a narrated video and upload it to YouTube",
+  "keywords": [
+    "banger",
+    "presentation",
+    "video",
+    "youtube",
+    "voicevox",
+    "cli",
+    "claude-code"
+  ],
+  "homepage": "https://github.com/cocoiti/banger2movie#readme",
+  "bugs": {
+    "url": "https://github.com/cocoiti/banger2movie/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cocoiti/banger2movie.git"
+  },
   "license": "MIT",
+  "author": "cocoiti",
   "type": "module",
   "bin": {
     "banger2movie": "dist/cli.js"

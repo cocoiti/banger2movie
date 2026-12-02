@@ -1,0 +1,21 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- `fetch`: get a deck from a banger.page URL or from a local deck folder (`--user <name>`), and write the deck info, `deck.html` and a draft `script.yaml`.
+- Snapshots: render each stop of the deck to a 1920x1080 PNG.
+- `validate`: check `script.yaml` against the deck.
+- `render`: synthesize the narration with VOICEVOX and assemble `video.mp4` with ffmpeg, and write `description.txt` (with the `VOICEVOX:ずんだもん` credit).
+- `upload`: upload `video.mp4` to YouTube. Authorization uses OAuth with a loopback redirect and PKCE; tokens are stored and refreshed. Videos are private by default.
+- `skill install` / `skill uninstall`: install the banger2movie skill so a coding agent (Claude Code) can write the narration and drive the commands.
+- A notice and a confirmation when fetching a deck made by someone else.
+- `config` for settings such as `username` and `voicevoxUrl`, and `--json` output with documented exit codes.
+
+[Unreleased]: https://github.com/cocoiti/banger2movie/commits/main
