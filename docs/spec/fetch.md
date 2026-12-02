@@ -119,7 +119,7 @@ banger.page の規約では、資料の著作権は作った人に残り、第�
 
 #### 手元のパスを外に出さない
 
-`source.url` が `local:` で始まるとき、資料のフォルダのパスは `source/page.json`・`script.yaml` の `source.url` と、`--json` の出力の `source.url` にだけ書く。`render` の `description.txt` には書かない（[video.md](video.md) の「説明欄の文章」）。YouTube に上げる前には、公開後の URL を `--url` で入れ直す（[upload.md](upload.md) の「前提の確認」）。
+`source.url` が `local:` で始まるとき、資料のフォルダのパスは `source/page.json`・`script.yaml` の `source.url` と、`--json` の出力の `source.url` にだけ書く。`render` の `description.txt` には書かない（[video.md](video.md) の「説明欄の文章」）。YouTube に上げる前には、資料を公開してから `script.yaml` の `source.url` を公開後の URL に直し、`render` をやり直す（`upload` は `source.url` が `local:` で始まるうちは上げない。[upload.md](upload.md) の「前提の確認」）。
 
 ### `--json` の出力
 

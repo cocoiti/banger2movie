@@ -94,3 +94,4 @@
 - **CLI-017**: `render --json` に存在しないパス、または `script.yaml` のないフォルダを渡したとき、終了コード 2 になり、標準出力が `ok` が `false`、`error.code` が `target-not-found` の JSON 1つだけになる
 - **CLI-018**: `banger2movie --help` を実行したとき、「コマンドの一覧」の表の各コマンド名（`fetch`・`validate`・`render`・`upload`・`skill`・`config`）を含み、`generate` を含まない使い方を出し、終了コード 0 になる
 - **CLI-019**: `banger2movie generate` を実行したとき、知らないコマンドとして標準エラーに誤りを出し、終了コード 2 になる
+- **CLI-020**: `upload --json` に存在しないパス、または `script.yaml` のないフォルダを渡したとき、終了コード 2 になり、標準出力が `ok` が `false`、`error.code` が `target-not-found` の JSON 1つだけになる
