@@ -22,6 +22,10 @@ banger2movie config set voicevoxUrl http://127.0.0.1:50021
 
 Audio for each slide is cached in `audio/` of the working folder; only slides whose narration or voice settings changed are synthesized again.
 
+### Video (ffmpeg)
+
+`banger2movie render` then joins the slide images and audio into `video.mp4` with [ffmpeg](https://ffmpeg.org/), and writes `description.txt` (the text for the YouTube description, including the VOICEVOX credit). Install ffmpeg first (`brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Ubuntu). To use an ffmpeg that is not on `PATH`, set the `FFMPEG_PATH` environment variable. Check the video before you upload it.
+
 ## Development
 
 Requires Node.js 20 or later.
