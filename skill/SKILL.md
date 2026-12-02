@@ -1,0 +1,88 @@
+---
+name: banger2movie
+description: banger.page の資料の URL から、読み上げ付きの動画を作り、YouTube に上げる。資料から動画を作る・動画を YouTube に上げる依頼で使う。
+version: {{version}}
+---
+
+# banger2movie
+
+`banger2movie` コマンドで、banger.page の資料から読み上げ付きの動画を作り、YouTube に上げる。台本（読み上げの文章）はあなたが書く。
+
+## いつ使うか
+
+banger.page の資料の URL から、読み上げ付きの動画を作る依頼、または作った動画を YouTube に上げる依頼のとき。
+
+## 資料の取り方
+
+公開している資料は、資料の URL を `banger2movie fetch <banger.page の URL>` に渡して取る。CLI は banger.page の認証を持たない。
+
+## 手順
+
+1. `banger2movie fetch <URL> --json` で資料を取り、作業フォルダに下書きを作る。成功すると `{"ok": true, "dir": "<作業フォルダ>", "script": "<script.yaml のパス>", "slides": <スライドの数>, "source": {...}}` が出る。作業フォルダの既定は今のディレクトリの下の `out/<ユーザー名>-<スラッグ>/`（`--out <dir>` で変えられる）。作業フォルダにもう `script.yaml` があるときは `script-exists` で止まる。書いた台本を消してよいと人が言ったときだけ `--force` を付ける。
+2. `script.yaml` の各スライドの `text`・`notes` と、`image` のスライドの画像（`slides/<番号>.png`）を見て、各スライドの `narration` に台本を書く（下の「台本の書き方」）。`narration` のほかの項目は、人の指示がなければ変えない。
+3. `banger2movie validate <dir> --json` で、誤りと未記入がないことを確かめる。`{"ok": true, "errors": [], "missingNarration": []}` になるまで直す。誤りがあれば終了コード 1 で、`errors` に `{"path": "<項目の場所>", "message": "<内容>"}` が並ぶ。`missingNarration` は台本が未記入のスライドの番号（1 から）。
+4. `banger2movie render <dir> --json` で音声と動画を作る。成功すると `{"ok": true, "video": "<video.mp4 のパス>", "description": "<description.txt のパス>", "duration": <秒>, "slides": <動画に入れたスライドの数>}` が出る。
+5. 動画のパス（`video`）を人に示し、動画を確かめてもらう。直したいところがあれば `script.yaml` を直して 3 から繰り返す。
+6. 人が上げてよいと言ったときだけ `banger2movie upload <dir>` を実行する。人が確かめる前に `upload` しない。
+
+## 台本の書き方
+
+- `source.lang` の言語で書く。
+- 資料・ノートに書かれていない事実を足さない。`text` と `notes` とスライドの画像にあることだけを話す。
+- 1 枚あたり数文にする。
+- 話者（`voice.speaker`）に合わせた口調にする。既定の話者のずんだもんなら、語尾を「〜のだ」「〜なのだ」にする。
+- `overview` などの `skip: true` のスライドは動画に入らないので、`narration` を書かなくてよい。
+- 複数行の文章は YAML のブロックの形（`|`）で書く。
+
+## script.yaml の項目と決まり
+
+| 項目 | 必須 | 決まり | 既定 |
+|---|---|---|---|
+| `version` | 必須 | 整数の `1` | - |
+| `source.url`・`source.user`・`source.slug`・`source.title`・`source.author` | 必須 | 文字列 | - |
+| `source.version` | 必須 | 1以上の整数 | - |
+| `source.lang` | 任意 | 文字列 | `ja` |
+| `video.width`・`video.height` | 任意 | 2以上の偶数の整数 | `1920`・`1080` |
+| `video.fps` | 任意 | 1以上60以下の整数 | `30` |
+| `voice.engine` | 任意 | 使えるエンジンの名前（今は `voicevox` だけ） | `voicevox` |
+| `voice.speaker` | 任意 | 空でない文字列 | `ずんだもん` |
+| `voice.style` | 任意 | 空でない文字列 | `ノーマル` |
+| `voice.speed` | 任意 | 0.5以上2.0以下の数 | `1.0` |
+| `slides` | 必須 | 1つ以上の要素を持つ配列 | - |
+| `slides[].image` | 必須 | `script.yaml` からの相対パスで、ファイルがある | - |
+| `slides[].text`・`slides[].notes` | 任意 | 文字列 | 空 |
+| `slides[].narration` | 必須 | 文字列（未記入でもよいが、`render` はできない） | - |
+| `slides[].pause` | 任意 | 0以上10以下の数 | `0.5` |
+| `slides[].skip` | 任意 | 真偽値 | `false` |
+
+- 上の表にない項目は誤り（書き間違いに気づくため）。
+- `skip` が `false` のスライドが 1 つもないときは誤り。
+- 値の型が決まりと違うときは誤り（例 `pause: "a"`、`skip: "yes"`）。暗黙の変換はしない。
+- 同じ連想配列の中でキーが重なるときは誤り。
+- `slides[].image` の絶対パスと、`..` で `script.yaml` のあるフォルダの外に出るパスは誤り。
+
+## 他人の資料かもしれないときの注意
+
+資料の作者が使う人自身でないかもしれないとき、`fetch` は `注意: この資料（<URL>）の作者は @<ユーザー名> です。…` という注意を出し、確認を求める。banger.page の規約では、資料の著作権は作者に残る。
+
+- 注意が出たら、その文言をそのまま人に示す（`--json` のときは `warnings` に入っている）。
+- 人が進めてよいと言うまで `--yes` を付けない。人の了承なしに `--yes` を付けて実行し直さない。
+
+## 公開範囲
+
+人の指示がなければ、`upload` に `--privacy` を付けない（非公開で上げる）。`--privacy unlisted`・`--privacy public` は、人がそう指示したときだけ付ける。
+
+## 終了コードと `--json` の形
+
+| 終了コード | 意味 |
+|---|---|
+| 0 | 成功 |
+| 1 | 実行中の失敗（取得・検証・外部のツールやサービスの失敗など） |
+| 2 | 使い方の誤り（知らないコマンド・オプション、引数の不足、対象が見つからない） |
+| 3 | 人の操作（確認・認可）が要る |
+
+- `--json` を付けると、標準出力に JSON がちょうど 1 つ出る。成功なら `{"ok": true, ...}`、失敗なら `{"ok": false, "error": {"code": "<識別子>", "message": "<説明>"}}`。注意があるときは `"warnings": ["<文言>", ...]` が加わる。
+- 終了コード 3 で `error.code` が `confirmation-required` のときは、`warnings` と `error.message` を人に示し、人が了承してから `--yes` を付けて実行し直す。
+- 終了コード 3 で `error.code` が `authorization-required` のときは、YouTube の認可が要る。人に端末で `banger2movie upload <dir>` を（`--json` なしで）実行して認可してもらう。
+- `render` が `tts-unavailable` で止まったときは、VOICEVOX が起動していない。`error.message` にある起動の例を人に示し、起動してもらってから実行し直す。
+- `render` が `invalid-script` で止まったときは、`validate` と同じ `errors` を見て `script.yaml` を直す。

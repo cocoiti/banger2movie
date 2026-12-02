@@ -85,10 +85,9 @@ describe("--json の出力", () => {
 });
 
 describe("まだ本体のないコマンド", () => {
-  const stubs = ["upload", "skill"];
+  const stubs = ["upload"];
   const validArgs: Record<string, string[]> = {
     upload: ["work"],
-    skill: ["install"],
   };
 
   test("CLI-007: 本体のないコマンドは not-implemented の JSON を出して 1", async () => {

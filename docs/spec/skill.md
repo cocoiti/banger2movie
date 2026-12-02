@@ -18,13 +18,15 @@ banger.page の CLI の `banger skill install` と同じく、`banger2movie skil
 - 版を置き換えたあとの全文が、スキルのフォルダの `SKILL.md` と同じなら、何も変えずに終了コード 0 で終わる（`status` は `unchanged`）。`--json` でないときは標準エラーに `入れ済みです: <SKILL.md のパス>` を出す。
 - 違う中身（前の版や、手で直したもの）があれば、上書きしてよいか確認を求める（[cli.md](cli.md) の「確認」。問いは `<SKILL.md のパス> を上書きしてよいですか? [y/N] `）。`--yes` で確認を省いて置き換える（`status` は `updated`）。確認で `y` 以外なら、何も変えずに終了コード 1、`error.code` が `confirmation-declined` で終わる。`--json` で `--yes` がなければ、何も変えずに終了コード 3、`error.code` が `confirmation-required` で終わる。
 - `--json` のときは `{"ok": true, "path": "<SKILL.md の絶対パス>", "status": "installed" | "updated" | "unchanged"}` を出す。
+- `--json` でないときは、入れたら `入れました: <SKILL.md のパス>`、置き換えたら `置き換えました: <SKILL.md のパス>` を標準エラーに出す。
+- `HOME` が空かないときは OS の家のフォルダを使う。パスは絶対パスにする（`--project` の今のディレクトリは実際のパス）。
 
 ### uninstall
 
 - 対象のスキルのフォルダは install と同じ（既定は `$HOME` の下、`--project` で今のディレクトリの下）。
-- スキルのフォルダの `SKILL.md` の frontmatter の `name` が `banger2movie` のときだけ、スキルのフォルダを丸ごと消す（フォルダにほかのファイルがあっても消す）。`--json` のときは `{"ok": true, "removed": true}` を出す。
+- スキルのフォルダの `SKILL.md` の frontmatter の `name` が `banger2movie` のときだけ、スキルのフォルダを丸ごと消す（フォルダにほかのファイルがあっても消す）。`--json` のときは `{"ok": true, "removed": true}` を出す。`--json` でないときは標準エラーに `外しました: <スキルのフォルダのパス>` を出す。
 - スキルのフォルダがないときは、何もせず（フォルダも作らず）に終了コード 0 で終わる。`--json` のときは `{"ok": true, "removed": false}` を出し、`--json` でないときは標準エラーに `入っていません` を出す。
-- `SKILL.md` がない、または `name` が違うときは、消さずに終了コード 1、`error.code` が `not-our-skill` で終わる（ほかのものを消さないため）。
+- `SKILL.md` がない、`SKILL.md` に frontmatter がないか読めない、または `name` が違うときは、消さずに終了コード 1、`error.code` が `not-our-skill` で終わる（ほかのものを消さないため）。スキルのフォルダの場所にあるのがフォルダでない（ファイルやシンボリックリンク）ときも同じく消さない。
 
 ### スキルの中身
 

@@ -1,0 +1,199 @@
+import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { parse } from "yaml";
+import { parseSingleJson, repoRoot, Sandbox } from "./helpers/cli.js";
+
+let sandbox: Sandbox;
+
+beforeEach(async () => {
+  sandbox = await Sandbox.create();
+});
+
+afterEach(async () => {
+  await sandbox.dispose();
+});
+
+async function exists(path: string): Promise<boolean> {
+  return stat(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+const homeSkillDir = () => join(sandbox.home, ".claude", "skills", "banger2movie");
+/** Sandbox の CLI は sandbox.root を今のディレクトリにして動く。 */
+const projectSkillDir = () => join(sandbox.root, ".claude", "skills", "banger2movie");
+
+const DESCRIPTION =
+  "banger.page の資料の URL から、読み上げ付きの動画を作り、YouTube に上げる。資料から動画を作る・動画を YouTube に上げる依頼で使う。";
+
+function frontmatter(text: string): Record<string, unknown> {
+  const match = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  if (match === null) throw new Error(`frontmatter がありません: ${text.slice(0, 80)}`);
+  return parse(match[1] as string) as Record<string, unknown>;
+}
+
+async function packageVersion(): Promise<string> {
+  return (JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8")) as { version: string }).version;
+}
+
+/** 既定の場所に入れて、入れた SKILL.md の中身を返す。 */
+async function installedSkill(): Promise<string> {
+  const result = await sandbox.run(["skill", "install", "--json"]);
+  expect(result.code).toBe(0);
+  return readFile(join(homeSkillDir(), "SKILL.md"), "utf8");
+}
+
+/** docs/spec/script.md の「項目の決まり」の表の1列目にある項目名。 */
+async function scriptFieldNames(): Promise<string[]> {
+  const spec = await readFile(join(repoRoot, "docs", "spec", "script.md"), "utf8");
+  const section = spec.split("### 項目の決まり")[1]?.split("\n### ")[0] ?? "";
+  const rows = section.split("\n").filter((line) => line.startsWith("| `"));
+  return rows.flatMap((row) => [...(row.split("|")[1] ?? "").matchAll(/`([^`]+)`/g)].map((m) => m[1] as string));
+}
+
+describe("skill install", () => {
+  test("SKILL-001: HOME の下に SKILL.md ができ、name が banger2movie、version が package.json の version になる", async () => {
+    const result = await sandbox.run(["skill", "install"]);
+    expect(result.code).toBe(0);
+    const meta = frontmatter(await readFile(join(homeSkillDir(), "SKILL.md"), "utf8"));
+    expect(meta.name).toBe("banger2movie");
+    expect(String(meta.version)).toBe(await packageVersion());
+  });
+
+  test("SKILL-010: フォルダがない状態で --json なら status が installed、path が SKILL.md の絶対パス、description がスキルの中身の文になる", async () => {
+    const result = await sandbox.run(["skill", "install", "--json"]);
+    expect(result.code).toBe(0);
+    const json = parseSingleJson(result.stdout);
+    expect(json).toEqual({ ok: true, path: join(homeSkillDir(), "SKILL.md"), status: "installed" });
+    expect(frontmatter(await readFile(join(homeSkillDir(), "SKILL.md"), "utf8")).description).toBe(DESCRIPTION);
+  });
+
+  test("SKILL-002: --project なら今のディレクトリの下に SKILL.md ができ、HOME の下には何もできない", async () => {
+    const result = await sandbox.run(["skill", "install", "--project", "--json"]);
+    expect(result.code).toBe(0);
+    // 子プロセスの今のディレクトリは実際のパス（macOS の /var は /private/var）になる。
+    expect(parseSingleJson(result.stdout).path).toBe(join(await realpath(sandbox.root), ".claude", "skills", "banger2movie", "SKILL.md"));
+    expect(frontmatter(await readFile(join(projectSkillDir(), "SKILL.md"), "utf8")).name).toBe("banger2movie");
+    expect(await exists(sandbox.home)).toBe(false);
+  });
+
+  test("SKILL-003: 入れ済みでもう一度入れると status が unchanged で、SKILL.md の更新日時が変わらない", async () => {
+    await installedSkill();
+    const path = join(homeSkillDir(), "SKILL.md");
+    const before = (await stat(path)).mtimeMs;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const result = await sandbox.run(["skill", "install", "--json"]);
+    expect(result.code).toBe(0);
+    expect(parseSingleJson(result.stdout)).toEqual({ ok: true, path, status: "unchanged" });
+    expect((await stat(path)).mtimeMs).toBe(before);
+  });
+
+  test("SKILL-004: 中身の違う SKILL.md があるとき、--yes なしは 3・confirmation-required で変えず、--yes なら置き換えて updated", async () => {
+    const path = join(homeSkillDir(), "SKILL.md");
+    await mkdir(homeSkillDir(), { recursive: true });
+    const old = "---\nname: banger2movie\nversion: 0.0.0\n---\n前の版\n";
+    await writeFile(path, old);
+
+    const refused = await sandbox.run(["skill", "install", "--json"]);
+    expect(refused.code).toBe(3);
+    const refusedJson = parseSingleJson(refused.stdout);
+    expect(refusedJson.ok).toBe(false);
+    expect((refusedJson.error as { code?: unknown }).code).toBe("confirmation-required");
+    expect(await readFile(path, "utf8")).toBe(old);
+
+    const replaced = await sandbox.run(["skill", "install", "--json", "--yes"]);
+    expect(replaced.code).toBe(0);
+    expect(parseSingleJson(replaced.stdout)).toEqual({ ok: true, path, status: "updated" });
+    const meta = frontmatter(await readFile(path, "utf8"));
+    expect(String(meta.version)).toBe(await packageVersion());
+  });
+});
+
+describe("スキルの中身", () => {
+  test("SKILL-007: 手順のコマンド・narration・事実を足さない・のだの口調・注意で了承なしに --yes を付けない・人が確かめてから upload が書かれている", async () => {
+    const text = await installedSkill();
+    for (const command of ["fetch", "validate", "render", "upload"]) {
+      expect(text).toContain(`banger2movie ${command} `);
+    }
+    expect(text).toContain("narration");
+    expect(text).toContain("事実を足さない");
+    expect(text).toContain("のだ");
+    expect(text).toContain("人が進めてよいと言うまで `--yes` を付けない");
+    expect(text).toContain("人が上げてよいと言ったときだけ `banger2movie upload <dir>` を実行する");
+    expect(text).toContain("人が確かめる前に `upload` しない");
+  });
+
+  test("SKILL-008: script.md の項目の決まりの表のすべての項目名が書かれている", async () => {
+    const text = await installedSkill();
+    const names = await scriptFieldNames();
+    expect(names).toContain("slides[].narration");
+    for (const name of names) expect(text, name).toContain(`\`${name}\``);
+  });
+
+  test("SKILL-014: --privacy を付けないこと・終了コード 3・confirmation-required と authorization-required の扱い・fetch に URL を渡すことが書かれ、generate がない", async () => {
+    const text = await installedSkill();
+    expect(text).toContain("人の指示がなければ、`upload` に `--privacy` を付けない");
+    expect(text).toContain("終了コード 3");
+    expect(text).toMatch(/`confirmation-required` のときは、`warnings` と `error\.message` を人に示し、人が了承してから `--yes` を付けて実行し直す/);
+    expect(text).toMatch(/`authorization-required` のときは[^\n]*人に端末で `banger2movie upload <dir>` を[^\n]*実行して認可してもらう/);
+    expect(text).toContain("`banger2movie fetch <banger.page の URL>`");
+    expect(text).not.toContain("generate");
+  });
+});
+
+describe("skill uninstall", () => {
+  test("SKILL-005: 入れたあと外すと、スキルのフォルダがなくなる", async () => {
+    await installedSkill();
+    const result = await sandbox.run(["skill", "uninstall"]);
+    expect(result.code).toBe(0);
+    expect(await exists(homeSkillDir())).toBe(false);
+  });
+
+  test("SKILL-011: name が banger2movie の SKILL.md とほかのファイルがあるフォルダを --json で外すと removed が true でフォルダがなくなる", async () => {
+    await mkdir(join(homeSkillDir(), "notes"), { recursive: true });
+    await writeFile(join(homeSkillDir(), "SKILL.md"), "---\nname: banger2movie\nversion: 0.0.0\n---\n");
+    await writeFile(join(homeSkillDir(), "notes", "memo.txt"), "メモ");
+    const result = await sandbox.run(["skill", "uninstall", "--json"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(`${JSON.stringify({ ok: true, removed: true })}\n`);
+    expect(await exists(homeSkillDir())).toBe(false);
+  });
+
+  test("SKILL-006: name: other の SKILL.md があるとき、終了コード 1・not-our-skill でフォルダは残る", async () => {
+    await mkdir(homeSkillDir(), { recursive: true });
+    await writeFile(join(homeSkillDir(), "SKILL.md"), "---\nname: other\n---\n");
+    const result = await sandbox.run(["skill", "uninstall", "--json"]);
+    expect(result.code).toBe(1);
+    expect((parseSingleJson(result.stdout).error as { code?: unknown }).code).toBe("not-our-skill");
+    expect(await readFile(join(homeSkillDir(), "SKILL.md"), "utf8")).toBe("---\nname: other\n---\n");
+  });
+
+  test("SKILL-012: SKILL.md がなくほかのファイルだけがあるとき、終了コード 1・not-our-skill でそのファイルは残る", async () => {
+    await mkdir(homeSkillDir(), { recursive: true });
+    await writeFile(join(homeSkillDir(), "other.txt"), "ほかのもの");
+    const result = await sandbox.run(["skill", "uninstall", "--json"]);
+    expect(result.code).toBe(1);
+    expect((parseSingleJson(result.stdout).error as { code?: unknown }).code).toBe("not-our-skill");
+    expect(await readFile(join(homeSkillDir(), "other.txt"), "utf8")).toBe("ほかのもの");
+  });
+
+  test("SKILL-009: スキルのフォルダがないとき、--json で removed が false、終了コード 0 で、フォルダはできない", async () => {
+    const result = await sandbox.run(["skill", "uninstall", "--json"]);
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(`${JSON.stringify({ ok: true, removed: false })}\n`);
+    expect(await exists(homeSkillDir())).toBe(false);
+    expect(await exists(sandbox.home)).toBe(false);
+  });
+
+  test("SKILL-013: --project で入れて --project で外すと、今のディレクトリのスキルのフォルダがなくなり、HOME の下のスキルのフォルダは残る", async () => {
+    expect((await sandbox.run(["skill", "install"])).code).toBe(0);
+    expect((await sandbox.run(["skill", "install", "--project"])).code).toBe(0);
+    expect(await exists(join(projectSkillDir(), "SKILL.md"))).toBe(true);
+    const result = await sandbox.run(["skill", "uninstall", "--project"]);
+    expect(result.code).toBe(0);
+    expect(await exists(projectSkillDir())).toBe(false);
+    expect(await exists(join(homeSkillDir(), "SKILL.md"))).toBe(true);
+  });
+});

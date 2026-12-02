@@ -47,6 +47,17 @@ describe("CI", () => {
   });
 });
 
+describe("配布", () => {
+  test("OPS-005: npm pack --dry-run の中身にコマンドの入り口 dist/cli.js とスキルの元 skill/SKILL.md が入る", () => {
+    const result = spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: repoRoot, encoding: "utf8" });
+    expect(result.status, result.stderr).toBe(0);
+    const [pack] = JSON.parse(result.stdout) as { files: { path: string }[] }[];
+    const paths = (pack?.files ?? []).map((file) => file.path);
+    expect(paths).toContain("dist/cli.js");
+    expect(paths).toContain("skill/SKILL.md");
+  });
+});
+
 describe("秘密を置かない", () => {
   function checkIgnore(path: string): number | null {
     return spawnSync("git", ["check-ignore", "-q", "--no-index", path], { cwd: repoRoot }).status;

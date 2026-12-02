@@ -82,11 +82,7 @@ describe("run", () => {
     expect((await exec("--nope")).code).toBe(2);
   });
 
-  test.each([
-    ["upload", "work"],
-    ["skill", "install"],
-    ["skill", "uninstall"],
-  ])("%s %s は not-implemented で 1", async (name, arg) => {
+  test.each([["upload", "work"]])("%s %s は not-implemented で 1", async (name, arg) => {
     const { code, stdout } = await exec(name, arg, "--json");
     expect(code).toBe(1);
     expect(JSON.parse(stdout)).toEqual({
@@ -111,12 +107,12 @@ describe("run", () => {
   });
 
   test("コマンドの前の --json は、コマンドのあとに -- があっても JSON にする", async () => {
-    const { code, stdout, stderr } = await exec("--json", "skill", "--", "install");
+    const { code, stdout, stderr } = await exec("--json", "upload", "--", "work");
     expect(code).toBe(1);
     expect(stderr).toBe("");
     expect(JSON.parse(stdout)).toEqual({
       ok: false,
-      error: { code: "not-implemented", message: "skill はまだ実装されていません" },
+      error: { code: "not-implemented", message: "upload はまだ実装されていません" },
     });
   });
 
