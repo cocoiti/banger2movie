@@ -67,15 +67,41 @@ slides:
 
 - 上の表にない項目は誤りとする（書き間違いに気づくため）。
 - `skip` が `false` のスライドが1つもないときは誤りとする。
+- 値の型が決まりと違うときは誤りとする（例 `pause: "a"`、`skip: "yes"`）。暗黙の変換はしない。文字列の項目に数や真偽値を書いたとき、数の項目に文字列を書いたときも誤り。
+- 同じ連想配列の中でキーが重なるときは誤りとする。
+- `slides[].image` は `script.yaml` のあるフォルダからの相対パスとして解決する。絶対パスと、`..` でそのフォルダの外に出るパスは誤りとする。
+- `voice.engine` に使えるのは [tts.md](tts.md) の「用語」の「エンジン」に挙げた名前だけ。
 
 ### 検証（validate）
 
-`banger2movie validate <target>` は `script.yaml` を読み、上の決まりで検証する。
+`banger2movie validate <target> [--json]` は `<target>`（[cli.md](cli.md) の「対象の指定」）の `script.yaml` を読み、上の決まりで検証する。`generate`・`render` が前提として行う検証も、これと同じ決まりと同じ誤りの形を使う。
 
-- 誤りはすべてまとめて報告する。1つの誤りは、項目の場所（例 `slides[2].pause`、番号は 0 から）と内容の1行にする。
-- 誤りがあれば終了コード 1、なければ 0。YAML として読めないときも終了コード 1 で、行番号を報告する。
+- 誤りはすべてまとめて報告する。1つの誤りは、項目の場所 `path` と内容 `message` の組にする。`path` はルートからの場所で、連想配列のキーは `.` でつなぎ、配列の番号は 0 から `[ ]` で書く（例 `version`、`voice.speed`、`slides[2].pause`）。ファイル全体に当たる誤りの `path` は `$`。
+- 誤りがあれば終了コード 1、なければ 0。
 - 未記入のスライド（`skip` が `true` のものを除く）は誤りではないが、その番号（1から）を報告する。
-- `--json` のときは `{"ok": <誤りがないか>, "errors": [{"path": "...", "message": "..."}], "missingNarration": [<番号>, ...]}` を出す。誤りがあるときは [cli.md](cli.md) の失敗の形に `errors` と `missingNarration` を足し、`error.code` は `invalid-script`。
+
+誤りの `message` は次のとおり。
+
+| 場合 | `path` | `message` |
+|---|---|---|
+| YAML として読めない（この1件だけを報告する） | `$` | `<行番号> 行目: <読めない理由>` |
+| 最上位が連想配列でない（空のファイル・配列など。この1件だけを報告する） | `$` | `script.yaml の最上位は連想配列にしてください` |
+| 必須の項目がない | その項目 | `必須の項目です` |
+| 表にない項目 | その項目 | `知らない項目です` |
+| キーが重なる | その項目 | `項目が重なっています` |
+| 型が違う | その項目 | 期待する型を示す文言（例 `数にしてください（"a"）`） |
+| 範囲の外 | その項目 | 範囲と書かれた値を示す文言（例 `0 以上 10 以下の数にしてください（11）`） |
+| `version` が `1` でない | `version` | `1 にしてください（<値>）` |
+| `voice.engine` が使えない名前 | `voice.engine` | `使えるエンジン: voicevox` |
+| `slides[].image` が絶対パスか、フォルダの外を指す | `slides[<番号>].image` | `script.yaml のあるフォルダの中の相対パスにしてください` |
+| `slides[].image` のファイルがない | `slides[<番号>].image` | `ファイルがありません: <書かれたパス>` |
+| `slides` が空 | `slides` | `1 つ以上のスライドが要ります` |
+| `skip` が `false` のスライドがない | `slides` | `動画に入れるスライドがありません（すべて skip: true です）` |
+
+出力は次のとおり。
+
+- `--json` がないとき、標準エラーに誤りを1つにつき `<path>: <message>` の1行で出す。未記入のスライドがあれば `未記入のスライド: <番号>, <番号>`（例 `未記入のスライド: 2, 5`）の1行を足す。誤りがなければ、`誤りはありません` の1行を出す（未記入の行はその後に足す）。
+- `--json` のとき、誤りがなければ `{"ok": true, "errors": [], "missingNarration": [<番号>, ...]}` を出す。誤りがあれば、[cli.md](cli.md) の失敗の形に `errors` と `missingNarration` を足した `{"ok": false, "error": {"code": "invalid-script", "message": "<誤りの数> 件の誤りがあります"}, "errors": [{"path": "...", "message": "..."}], "missingNarration": [<番号>, ...]}` を出す。YAML として読めないときと最上位が連想配列でないときの `missingNarration` は `[]`。
 
 ### fetch が作る下書き
 
@@ -99,3 +125,5 @@ slides:
 - **SCRIPT-008**: 未記入のスライドが `skip: true` のとき、`missingNarration` に入らない
 - **SCRIPT-009**: すべてのスライドが `skip: true` の `script.yaml` を `validate` したとき、終了コード 1 になる
 - **SCRIPT-010**: 省略できる項目（`video`・`voice`・`pause`・`skip` など）を省いた `script.yaml` を `validate` したとき、誤りにならない
+- **SCRIPT-011**: `slides[0].image` が `../x.png` の `script.yaml` を `--json` 付きで `validate` したとき、終了コード 1 になり、`errors` に `path` が `slides[0].image` の誤りが入る
+- **SCRIPT-012**: `slides[0].pause` が `"a"`（文字列）の `script.yaml` を `--json` 付きで `validate` したとき、終了コード 1 になり、`errors` に `path` が `slides[0].pause` の誤りが入る
