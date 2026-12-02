@@ -4,8 +4,7 @@ import type { Io } from "../io.js";
 import { loadScript } from "../script.js";
 import { resolveTarget } from "../target.js";
 import { buildAudio, type SlideAudio } from "../tts/audio.js";
-import { formatSpeakers, SpeakerNotFoundError, type TtsEngine, type Voice } from "../tts/engine.js";
-import { createVoicevoxEngine, resolveVoicevoxUrl } from "../tts/voicevox.js";
+import { formatSpeakers, openEngine, SpeakerNotFoundError, type TtsEngine, type Voice } from "../tts/engine.js";
 import type { Command } from "./types.js";
 import { assertNoScriptErrors, missingNarrationMessage } from "./validate.js";
 
@@ -31,7 +30,7 @@ export const renderCommand: Command = {
       audio = await buildAudio({
         workDir,
         script,
-        openEngine: () => openEngine(script.voice, io),
+        openEngine: () => openEngine(script.voice, io.env),
         onSlide: (slide) => {
           const path = relative(workDir, slide.wav);
           out.info(slide.cached ? `作ってある音声を使います: ${path}` : `音声を作りました: ${path}（${slide.duration} 秒）`);
@@ -52,13 +51,3 @@ export const renderCommand: Command = {
     };
   },
 };
-
-/** `voice.engine` のエンジンを開く。使えるエンジンは検証で `voicevox` に限っている。 */
-async function openEngine(voice: Voice, io: Io): Promise<TtsEngine> {
-  switch (voice.engine) {
-    case "voicevox":
-      return createVoicevoxEngine({ url: await resolveVoicevoxUrl(io.env) });
-    default:
-      throw new CliError("internal-error", `知らないエンジン: ${voice.engine}`, ExitCode.failure);
-  }
-}

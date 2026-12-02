@@ -1,4 +1,5 @@
 import { CliError, ExitCode } from "../errors.js";
+import { createVoicevoxEngine, resolveVoicevoxUrl } from "./voicevox.js";
 import type { Script } from "../script.js";
 
 /**
@@ -45,4 +46,16 @@ export class SpeakerNotFoundError extends CliError {
 /** 使える話者を1話者1行、`<話者の名前>（<スタイルの名前>、…）` の形にする。 */
 export function formatSpeakers(speakers: readonly Speaker[]): string[] {
   return speakers.map((speaker) => `${speaker.name}（${speaker.styles.join("、")}）`);
+}
+
+/** エンジンの名前から実装を選ぶ表（今は voicevox だけ）。 */
+const ENGINES: Record<string, (env: NodeJS.ProcessEnv) => Promise<TtsEngine>> = {
+  voicevox: async (env) => createVoicevoxEngine({ url: await resolveVoicevoxUrl(env) }),
+};
+
+/** `voice.engine` のエンジンを開く。 */
+export async function openEngine(voice: Voice, env: NodeJS.ProcessEnv): Promise<TtsEngine> {
+  const open = ENGINES[voice.engine];
+  if (open === undefined) throw new CliError("internal-error", `知らないエンジン: ${voice.engine}`, ExitCode.failure);
+  return open(env);
 }
