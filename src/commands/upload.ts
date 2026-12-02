@@ -5,9 +5,19 @@ import { CliError, ExitCode } from "../errors.js";
 import { LOCAL_URL_PREFIX } from "../fetch/local.js";
 import { loadScript } from "../script.js";
 import { resolveTarget } from "../target.js";
-import { clientPath, hasClient, validAccessToken } from "../upload/auth.js";
+import { loadClient, readToken, saveToken, type OauthClient } from "../upload/auth.js";
 import { DESCRIPTION_TRUNCATED_MESSAGE, TITLE_TRUNCATED_PREFIX, youtubeDescription, youtubeTitle } from "../upload/metadata.js";
 import { formatDuration, mp4DurationSeconds } from "../upload/mp4.js";
+import {
+  authorizeInteractively,
+  GOOGLE_OAUTH_URL_ENV,
+  NO_BROWSER_ENV,
+  refreshAccessToken,
+  resolveOauthEndpoints,
+  systemBrowserOpener,
+  tokenFromGrant,
+  UPLOAD_SCOPE,
+} from "../upload/oauth.js";
 import {
   fileSha256,
   previousUploadUrl,
@@ -19,6 +29,8 @@ import {
 import { resolveYoutubeApiUrl, uploadVideo, YOUTUBE_API_URL_ENV } from "../upload/youtube.js";
 import { DESCRIPTION_FILE } from "../video/description.js";
 import { VIDEO_FILE } from "../video/assemble.js";
+import type { Io } from "../io.js";
+import type { Output } from "../output.js";
 import type { Command } from "./types.js";
 import { assertNoScriptErrors } from "./validate.js";
 
@@ -38,6 +50,8 @@ export const uploadCommand: Command = {
     "--privacy private|unlisted|public   公開範囲（既定 private）",
     "--yes                               確認を省く",
     `YouTube Data API の呼び出し先は環境変数 ${YOUTUBE_API_URL_ENV}（既定 https://www.googleapis.com）`,
+    `Google の OAuth の呼び出し先は環境変数 ${GOOGLE_OAUTH_URL_ENV}（既定はクライアントの情報の auth_uri・token_uri）`,
+    `${NO_BROWSER_ENV}=1 なら認可でブラウザを開かず、認可の URL を出すだけにする`,
   ],
   options: {
     privacy: { type: "string" },
@@ -66,13 +80,7 @@ export const uploadCommand: Command = {
     if (script.source.url.startsWith(LOCAL_URL_PREFIX)) {
       throw new CliError("source-local", SOURCE_LOCAL_MESSAGE, ExitCode.failure);
     }
-    if (!(await hasClient(io.env))) {
-      throw new CliError(
-        "youtube-client-missing",
-        `YouTube のクライアントの情報がありません。${clientPath(io.env)} に置いてください（作り方は README の使い方にあります）`,
-        ExitCode.failure,
-      );
-    }
+    const client = await loadClient(io.env);
 
     // 確認
     const sha256 = await fileSha256(videoPath);
@@ -91,17 +99,7 @@ export const uploadCommand: Command = {
     await confirm(previousUrl === undefined ? UPLOAD_QUESTION : REUPLOAD_QUESTION, { io, json, yes });
 
     // 認可
-    const accessToken = await validAccessToken(io.env);
-    if (accessToken === undefined) {
-      if (json || !io.stdinIsTTY) {
-        throw new CliError(
-          "authorization-required",
-          `端末で banger2movie upload ${workDir} を --json なしで実行して認可してください`,
-          ExitCode.needsHuman,
-        );
-      }
-      throw new CliError("not-implemented", "YouTube の認可はまだ実装されていません", ExitCode.failure);
-    }
+    const accessToken = await authorize({ client, io, out, interactive: !json && io.stdinIsTTY, workDir });
 
     // アップロード
     const title = youtubeTitle(script.source.title);
@@ -123,6 +121,54 @@ export const uploadCommand: Command = {
     return { videoId, url, privacy };
   },
 };
+
+interface AuthorizeContext {
+  client: OauthClient;
+  io: Io;
+  out: Output;
+  /** 認可の流れに入れるか（`--json` でなく標準入力が TTY）。 */
+  interactive: boolean;
+  workDir: string;
+}
+
+/**
+ * 使う `access_token`（docs/spec/upload.md の「認可」）。有効なトークンはそのまま、期限の切れたトークンは更新し、
+ * トークンがない（更新が invalid_grant で拒否されたときを含む）なら、端末では認可の流れ、そうでなければ authorization-required。
+ */
+async function authorize(context: AuthorizeContext): Promise<string> {
+  const { client, io, out } = context;
+  const endpoints = resolveOauthEndpoints(io.env, client);
+  const token = await readToken(io.env);
+  if (token.kind === "valid") return token.accessToken;
+  if (token.kind === "expired") {
+    const refreshed = await refreshAccessToken(endpoints.tokenUrl, client, token.refreshToken);
+    if (refreshed !== "invalid-grant") {
+      await saveToken(io.env, {
+        access_token: refreshed.accessToken,
+        refresh_token: refreshed.refreshToken ?? token.refreshToken,
+        expires_at: refreshed.expiresAt,
+        scope: refreshed.scope ?? token.scope ?? UPLOAD_SCOPE,
+      });
+      return refreshed.accessToken;
+    }
+  }
+  if (!context.interactive) {
+    throw new CliError(
+      "authorization-required",
+      `端末で banger2movie upload ${context.workDir} を --json なしで実行して認可してください`,
+      ExitCode.needsHuman,
+    );
+  }
+  const granted = await authorizeInteractively({
+    client,
+    endpoints,
+    notify: (text) => out.info(text),
+    openBrowser: systemBrowserOpener(io.env),
+  });
+  await saveToken(io.env, tokenFromGrant(granted));
+  out.info("認可しました");
+  return granted.accessToken;
+}
 
 /** ファイルなら stat を返す。ない・ファイルでないときは undefined。 */
 async function fileStat(path: string) {

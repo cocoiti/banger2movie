@@ -1,36 +1,42 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { Io } from "../io.js";
 import { run } from "../main.js";
+import { pkceChallenge } from "../upload/oauth.js";
 import { fileSha256 } from "../upload/record.js";
+import { authUrlFrom, FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN, jsonResponse, startFakeOauth, type FakeOauth } from "../upload/test-oauth.js";
 import { FAKE_VIDEO_ID, makeMp4, quotaExceeded, startedMetadata, startFakeYoutube, type FakeYoutube } from "../upload/test-youtube.js";
 
 const TOKEN = "test-access-token-not-real";
 const REFRESH = "test-refresh-token-not-real";
+const SECRET = "test-client-secret-not-real";
 const WATCH_URL = `https://www.youtube.com/watch?v=${FAKE_VIDEO_ID}`;
 
 let home: string;
 let dir: string;
 let fake: FakeYoutube;
+let oauth: FakeOauth;
 
 beforeEach(async () => {
   home = await mkdtemp(join(tmpdir(), "banger2movie-upload-"));
   dir = join(home, "work");
   await mkdir(dir);
   fake = await startFakeYoutube();
+  oauth = await startFakeOauth();
 });
 
 afterEach(async () => {
   await fake.close();
+  await oauth.close();
   await rm(home, { recursive: true, force: true });
 });
 
 const configDir = () => join(home, "xdg", "banger2movie");
 
-async function exec(argv: string[], options: { tty?: boolean; input?: string } = {}) {
+async function exec(argv: string[], options: { tty?: boolean; input?: string; onStderr?: (stderr: string) => void } = {}) {
   let stdout = "";
   let stderr = "";
   const stdin = new PassThrough();
@@ -41,10 +47,18 @@ async function exec(argv: string[], options: { tty?: boolean; input?: string } =
     },
     stderr: (text) => {
       stderr += text;
+      options.onStderr?.(stderr);
     },
     stdin,
     stdinIsTTY: options.tty ?? false,
-    env: { HOME: home, XDG_CONFIG_HOME: join(home, "xdg"), BANGER2MOVIE_YOUTUBE_API_URL: fake.url },
+    env: {
+      HOME: home,
+      XDG_CONFIG_HOME: join(home, "xdg"),
+      PATH: "/nonexistent",
+      BANGER2MOVIE_YOUTUBE_API_URL: fake.url,
+      BANGER2MOVIE_GOOGLE_OAUTH_URL: oauth.url,
+      BANGER2MOVIE_NO_BROWSER: "1",
+    },
   };
   const code = await run(argv, io);
   return { code, stdout, stderr, json: () => JSON.parse(stdout) };
@@ -84,18 +98,27 @@ slides:
   if (options.descriptionFile !== false) await writeFile(join(dir, "description.txt"), options.description ?? "説明\n");
 }
 
-async function prepareClient(): Promise<void> {
+const INSTALLED = {
+  client_id: "test-client-id-not-real",
+  client_secret: SECRET,
+  auth_uri: "http://127.0.0.1:1/auth",
+  token_uri: "http://127.0.0.1:1/token",
+};
+
+async function prepareClient(installed: Record<string, unknown> = INSTALLED): Promise<void> {
   await mkdir(configDir(), { recursive: true });
-  await writeFile(join(configDir(), "youtube-client.json"), JSON.stringify({ installed: { client_id: "test-client-id-not-real" } }));
+  await writeFile(join(configDir(), "youtube-client.json"), JSON.stringify({ installed }));
 }
 
-async function prepareToken(expiresAt = new Date(Date.now() + 3600_000).toISOString()): Promise<void> {
+const tokenFile = () => join(configDir(), "youtube-token.json");
+
+async function prepareToken(expiresAt = new Date(Date.now() + 3600_000).toISOString(), refreshToken: string | null = REFRESH): Promise<void> {
   await mkdir(configDir(), { recursive: true });
-  await writeFile(
-    join(configDir(), "youtube-token.json"),
-    JSON.stringify({ access_token: TOKEN, refresh_token: REFRESH, expires_at: expiresAt, scope: "x" }),
-  );
+  const refresh = refreshToken === null ? {} : { refresh_token: refreshToken };
+  await writeFile(tokenFile(), JSON.stringify({ access_token: TOKEN, ...refresh, expires_at: expiresAt, scope: "x" }));
 }
+
+const PAST = () => new Date(Date.now() - 1000).toISOString();
 
 async function prepareAll(options: WorkOptions = {}): Promise<void> {
   await prepareWork(options);
@@ -188,6 +211,19 @@ describe("前提の確認", () => {
     expect(error.message).toContain("README");
     expect(fake.requests).toHaveLength(0);
   });
+
+  test("クライアントの情報に client_secret がなければ、有効なトークンがあっても youtube-client-invalid で 1、要求しない", async () => {
+    await prepareWork();
+    await prepareToken();
+    await prepareClient({ ...INSTALLED, client_secret: undefined });
+    const result = await exec(["upload", dir, "--yes", "--json"]);
+    expect(result.code).toBe(1);
+    const { error } = result.json();
+    expect(error.code).toBe("youtube-client-invalid");
+    expect(error.message).toContain("client_secret");
+    expect(fake.requests).toHaveLength(0);
+    expect(oauth.requests).toHaveLength(0);
+  });
 });
 
 describe("確認", () => {
@@ -257,11 +293,11 @@ describe("確認", () => {
 describe("認可", () => {
   test.each([
     ["トークンがない", undefined],
-    ["期限が切れている", new Date(Date.now() - 1000).toISOString()],
+    ["期限が切れて refresh_token がない", new Date(Date.now() - 1000).toISOString()],
   ])("%s とき --json --yes なら authorization-required で 3、要求しない", async (_name, expiresAt) => {
     await prepareWork();
     await prepareClient();
-    if (expiresAt !== undefined) await prepareToken(expiresAt);
+    if (expiresAt !== undefined) await prepareToken(expiresAt, null);
     const result = await exec(["upload", dir, "--json", "--yes"]);
     expect(result.code).toBe(3);
     expect(result.json().error).toEqual({
@@ -275,6 +311,151 @@ describe("認可", () => {
     await prepareWork();
     await prepareClient();
     expect((await exec(["upload", dir, "--yes"])).code).toBe(3);
+    expect(oauth.requests).toHaveLength(0);
+  });
+
+  test("期限が切れて refresh_token があれば更新して保存し直し、新しい access_token で上げる（refresh_token は前のまま、0600 になる）", async () => {
+    await prepareWork();
+    await prepareClient();
+    await prepareToken(PAST());
+    await chmod(tokenFile(), 0o644);
+    const before = Date.now();
+    const result = await exec(["upload", dir, "--yes", "--json"]);
+    expect(result.code, result.stdout).toBe(0);
+    expect(oauth.requests.map((form) => Object.fromEntries(form))).toEqual([
+      { grant_type: "refresh_token", refresh_token: REFRESH, client_id: INSTALLED.client_id, client_secret: SECRET },
+    ]);
+    const saved = JSON.parse(await readFile(tokenFile(), "utf8"));
+    expect(saved).toEqual({ access_token: FAKE_ACCESS_TOKEN, refresh_token: REFRESH, expires_at: expect.any(String), scope: "x" });
+    expect(Date.parse(saved.expires_at)).toBeGreaterThan(before);
+    expect((await stat(tokenFile())).mode & 0o777).toBe(0o600);
+    expect(fake.requests.map((request) => request.headers.authorization)).toEqual([
+      `Bearer ${FAKE_ACCESS_TOKEN}`,
+      `Bearer ${FAKE_ACCESS_TOKEN}`,
+    ]);
+    for (const secret of [FAKE_ACCESS_TOKEN, REFRESH, SECRET]) expect(`${result.stdout}${result.stderr}`).not.toContain(secret);
+  });
+
+  test("更新の応答に refresh_token と scope があれば替える", async () => {
+    await prepareWork();
+    await prepareClient();
+    await prepareToken(PAST());
+    oauth.token = (res) => jsonResponse(res, 200, { access_token: "n", expires_in: 60, refresh_token: "r2", scope: "s2" });
+    expect((await exec(["upload", dir, "--yes", "--json"])).code).toBe(0);
+    expect(JSON.parse(await readFile(tokenFile(), "utf8"))).toMatchObject({ access_token: "n", refresh_token: "r2", scope: "s2" });
+  });
+
+  test("更新が invalid_grant なら、--json では authorization-required で 3、YouTube に要求せずトークンのファイルはそのまま", async () => {
+    await prepareWork();
+    await prepareClient();
+    await prepareToken(PAST());
+    const before = await readFile(tokenFile(), "utf8");
+    oauth.token = (res) => jsonResponse(res, 400, { error: "invalid_grant" });
+    const result = await exec(["upload", dir, "--yes", "--json"]);
+    expect(result.code).toBe(3);
+    expect(result.json().error.code).toBe("authorization-required");
+    expect(oauth.requests).toHaveLength(1);
+    expect(fake.requests).toHaveLength(0);
+    expect(await readFile(tokenFile(), "utf8")).toBe(before);
+  });
+
+  test("更新がそのほかの理由で失敗したら authorization-failed で 1、状態コードを含め、トークンのファイルは変えない", async () => {
+    await prepareWork();
+    await prepareClient();
+    await prepareToken(PAST());
+    const before = await readFile(tokenFile(), "utf8");
+    oauth.token = (res) => jsonResponse(res, 503, { error: "temporarily_unavailable" });
+    const result = await exec(["upload", dir, "--yes", "--json"]);
+    expect(result.code).toBe(1);
+    expect(result.json().error.code).toBe("authorization-failed");
+    expect(result.json().error.message).toContain("503");
+    expect(fake.requests).toHaveLength(0);
+    expect(await readFile(tokenFile(), "utf8")).toBe(before);
+  });
+
+  /** 端末から認可の流れに入り、標準エラーに出た認可の URL の redirect_uri に `params(state)` を送る。 */
+  function authorizeInTerminal(params: (state: string) => Record<string, string>) {
+    let sent = false;
+    let authUrl: URL | undefined;
+    const run = exec(["upload", dir, "--yes"], {
+      tty: true,
+      onStderr: (stderr) => {
+        const url = authUrlFrom(stderr);
+        if (sent || url === undefined) return;
+        sent = true;
+        authUrl = url;
+        const target = new URL(url.searchParams.get("redirect_uri") ?? "");
+        for (const [key, value] of Object.entries(params(url.searchParams.get("state") ?? ""))) target.searchParams.set(key, value);
+        void fetch(target);
+      },
+    });
+    return run.then((result) => ({ ...result, authUrl }));
+  }
+
+  test("トークンがなく端末なら、認可の URL を出し、届いた code を交換して保存し、同じ実行で上げる", async () => {
+    await prepareWork();
+    await prepareClient();
+    const result = await authorizeInTerminal((state) => ({ state, code: "test-code-not-real" }));
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.stderr).toContain("ブラウザで次の URL を開いて認可してください（5 分待ちます）:\n");
+    const authUrl = result.authUrl as URL;
+    expect(`${authUrl.origin}${authUrl.pathname}`).toBe(`${oauth.url}/o/oauth2/v2/auth`);
+    expect(authUrl.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/youtube.upload");
+    expect(authUrl.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(authUrl.searchParams.get("client_id")).toBe(INSTALLED.client_id);
+    expect(oauth.requests).toHaveLength(1);
+    const form = oauth.requests[0] as URLSearchParams;
+    expect(form.get("grant_type")).toBe("authorization_code");
+    expect(form.get("code")).toBe("test-code-not-real");
+    expect(pkceChallenge(form.get("code_verifier") ?? "")).toBe(authUrl.searchParams.get("code_challenge"));
+    expect(JSON.parse(await readFile(tokenFile(), "utf8"))).toEqual({
+      access_token: FAKE_ACCESS_TOKEN,
+      refresh_token: FAKE_REFRESH_TOKEN,
+      expires_at: expect.any(String),
+      scope: "https://www.googleapis.com/auth/youtube.upload",
+    });
+    expect((await stat(tokenFile())).mode & 0o777).toBe(0o600);
+    expect(startedMetadata(fake)).toHaveLength(1);
+    expect(fake.requests[0]?.headers.authorization).toBe(`Bearer ${FAKE_ACCESS_TOKEN}`);
+    for (const secret of [FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN, SECRET, "test-code-not-real", form.get("code_verifier") ?? ""]) {
+      expect(`${result.stdout}${result.stderr}`).not.toContain(secret);
+    }
+  });
+
+  test("更新が invalid_grant でも端末なら認可の流れに入る", async () => {
+    await prepareWork();
+    await prepareClient();
+    await prepareToken(PAST());
+    oauth.token = (res, form) =>
+      form.get("grant_type") === "refresh_token"
+        ? jsonResponse(res, 400, { error: "invalid_grant" })
+        : jsonResponse(res, 200, { access_token: FAKE_ACCESS_TOKEN, expires_in: 60 });
+    const result = await authorizeInTerminal((state) => ({ state, code: "c" }));
+    expect(result.code, result.stderr).toBe(0);
+    expect(oauth.requests.map((form) => form.get("grant_type"))).toEqual(["refresh_token", "authorization_code"]);
+    expect(startedMetadata(fake)).toHaveLength(1);
+  });
+
+  test("違う state が届いたら、交換も YouTube への要求もせず 1 で、トークンを作らない", async () => {
+    await prepareWork();
+    await prepareClient();
+    const result = await authorizeInTerminal(() => ({ state: "other-state", code: "c" }));
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("認可の応答の state が一致しません");
+    expect(oauth.requests).toHaveLength(0);
+    expect(fake.requests).toHaveLength(0);
+    expect(await readdir(configDir())).not.toContain("youtube-token.json");
+  });
+
+  test("交換が失敗したら authorization-failed で 1、トークンを作らない", async () => {
+    await prepareWork();
+    await prepareClient();
+    oauth.token = (res) => jsonResponse(res, 400, { error: "invalid_request" });
+    const result = await authorizeInTerminal((state) => ({ state, code: "c" }));
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain("400");
+    expect(fake.requests).toHaveLength(0);
+    expect(await readdir(configDir())).not.toContain("youtube-token.json");
   });
 });
 
