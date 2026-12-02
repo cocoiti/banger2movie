@@ -6,8 +6,6 @@
 
 banger.page への負荷を抑えるため、取得は1件ずつ行い、取得したものはキャッシュして使い回す。資料は、ふつうの閲覧者がブラウザで見るのと同じ公開ページから読む。
 
-まだ公開していない資料は、手元の資料のフォルダを `banger2movie fetch <パス>` に渡して取得する（「手元の資料」）。このときは banger.page にアクセスしない。CLI は banger.page の認証を持たない。
-
 ## 用語
 
 - **資料の URL**: `https://banger.page/<ユーザー名>/<スラッグ>`、または版を指定した `https://banger.page/<ユーザー名>/<スラッグ>/v/<版>`。末尾の `/`、クエリ、`#` 以降は無視する。
@@ -16,7 +14,6 @@ banger.page への負荷を抑えるため、取得は1件ずつ行い、取得�
 - **版**: 資料の版の番号（1以上の整数）。URL で指定がなければ、ページが表示する最新の版。
 - **資料本体**: ページの `iframe#deck` の中に読み込まれる HTML（`bang-root` を持つ）。
 - **ストップ**: 資料本体の `bang-path` の中の `bang-stop`。文書の順に1から番号を振る。
-- **手元の資料**: `fetch` に資料の URL の代わりに渡す、手元の banger の資料（入口の `index.html` と、それが読む画像などのファイルを持つフォルダ）。「手元の資料」の節で扱う。
 - **作業フォルダの中身（取得の分）**: `source/page.json`（資料の情報）、`source/deck.html`（資料本体）。資料本体が読み込む画像やフォントなどのファイルは保存しない（画像化は資料のページを開いた同じ回に行う。[snapshot.md](snapshot.md)）。
 
 ## 振る舞い
@@ -78,46 +75,9 @@ banger.page の規約では、資料の著作権は作った人に残り、第�
 
 作業フォルダにすでに `script.yaml` があるときは、banger.page にアクセスする前に（ブラウザを探す・開く前、HTTP で読む前に）、上書きせずに終了コード 1、`error.code` が `script-exists` で終わる（人やエージェントが書いた台本を消さないため）。`--force` を付けたときだけ書き直す。
 
-### 手元の資料
-
-まだ banger.page に公開していない資料も、手元の資料のフォルダから取得できる。`banger2movie fetch <パス>` の `<パス>` が `http://`・`https://` で始まらないときは、手元の資料として扱う。資料の URL の振る舞い（ほかの節）は変えない。
-
-- **受け付けるもの**: 中に `index.html` のあるフォルダ、または拡張子が `.html` のファイル。フォルダを渡したときは、そのフォルダが **資料のフォルダ**、`index.html` が入口になる。ファイルを渡したときは、そのファイルのあるフォルダが資料のフォルダ、そのファイルが入口になる。パスが存在しない、フォルダに `index.html` がない、`.html` でないファイルのときは、取得を始めずに終了コード 2、`error.code` が `target-not-found`、`error.message` に渡されたパスを含めて終わる。
-- **banger.page にアクセスしない**: 手元の資料では、banger.page（`BANGER2MOVIE_BANGER_ORIGIN` を含む）に要求を送らない。資料が CDN などから読むランタイム・フォント・画像は、ブラウザがふつうに読む。
-- **資料のフォルダを配る**: 資料のフォルダを、`127.0.0.1` の空いているポートで、読み取りだけの HTTP（`GET`・`HEAD`）で配る。配るのはフォルダの中のファイルだけで、フォルダの外を指すパス（`..` やシンボリックリンクでフォルダの外に出るもの）と、区切りのどれかが `.` で始まるパス（`.banger/deck.json` などのドットファイル・ドットフォルダ）には 404 を返す。この HTTP は、取得が成功しても失敗しても、`fetch` が終わる前に必ず閉じる。
-- **開き方**: ヘッドレスブラウザで入口の HTML を直接開く（`--lang` を付けたときは `?lang=<言語>` を付けて開く）。資料本体が `bang-root` を持つまで最大 30 秒待ち、超えたときは資料の URL のときと同じく `deck-not-found` で終わる。資料本体の保存（`source/deck.html` は開いた文書の `documentElement` の HTML）、ストップごとのテキスト、画像化（[snapshot.md](snapshot.md)）は資料の URL のときと同じで、ブラウザで開くのは1回だけにする。
-- **作業フォルダに台本があるとき**: 資料の URL のときと同じく、ブラウザを探す・開く前に `script-exists` で終わる（「作業フォルダに台本があるとき」）。
-- **他人の資料の注意を出さない**: 手元の資料は使う人自身の資料なので、「他人の資料かもしれないときの注意」の注意も確認も出さない（`--user` が使う人のユーザー名と違っても出さない）。
-
-#### 手元の資料の情報
-
-`source/page.json` のキーと並びは「資料の情報」と同じで、末尾に `local`・`contentHash` を足す。値は次のとおり。
-
-- `url`: `--url <公開予定の URL>` があればその URL。`--url` の値は「URL の受け付け」と同じ決まりで判定し、合わなければ取得を始めずに終了コード 2、`error.code` が `unsupported-url` で終わる。書く値は渡した URL から末尾の `/`・クエリ・`#` 以降を除いたもの。`--url` がなければ `local:<資料のフォルダの絶対パス>`。
-- `user`: `--user <名前>` があればその名前、なければ使う人のユーザー名（[cli.md](cli.md) の「設定」）。どちらもないときは、取得を始めずに（ブラウザを探す・開く前に）終了コード 2、`error.code` が `username-required` で終わり、`error.message` に `--user <名前>` か `banger2movie config set username <名前>` で指定するよう書く。
-- `slug`: 資料のフォルダの `.banger/deck.json` に空でない文字列の `slug` があればその値、なければ資料のフォルダの名前。
-- `version`: `0`（手元の資料には版がない）。
-- `title`: 資料本体の `<title>` のテキストから、末尾の ` — banger.page`（前後の空白と `—`・`-`・`|` の区切りを含む）を除いたもの。`<title>` がないか空なら、最初の `bang-title` のテキスト。それもなければ資料のフォルダの名前。
-- `lang`: 「資料の情報」と同じ。
-- `author`: `user` と同じ値。
-- `fetchedAt`: 「資料の情報」と同じ。
-- `local`: `true`。
-- `contentHash`: 資料のフォルダの中のファイル（ドットファイルとドットフォルダの中を除く。配る HTTP が返すものと同じ範囲）の、相対パスと内容から求めた SHA-256（16進の小文字）。1つのファイルの内容が変わる、ファイルが増える・減る・名前が変わると値が変わる。
-
-資料の URL を取得したときの `source/page.json` には `local`・`contentHash` を書かない。`--url`・`--user` は手元の資料のときだけ使えるオプションで、資料の URL と一緒に渡したときは取得を始めずに終了コード 2、`error.code` が `usage-error` で終わる。
-
-#### 手元の資料のキャッシュ
-
-- **キャッシュが使えるとき**: 作業フォルダの `source/page.json` の `local` が `true` で、`contentHash` と `lang` が今回と同じで、`source/deck.html` と全ストップのスライドの画像がそろっているとき（資料の版の代わりに `contentHash` を比べる）。このときはブラウザを開かず、資料のフォルダを配る HTTP も立てず、保存したものを使う。`source/page.json` と `script.yaml` の `source` は今回の `url`・`user`・`slug`・`title`・`author`・`fetchedAt` で書き直す。`--refresh` を付けたときは使わない。
-- キャッシュが使えないときは、資料のフォルダを開いて保存と画像化をやり直す（[snapshot.md](snapshot.md) の描き直し）。
-
-#### 手元のパスを外に出さない
-
-`source.url` が `local:` で始まるとき、資料のフォルダのパスは `source/page.json`・`script.yaml` の `source.url` と、`--json` の出力の `source.url` にだけ書く。`render` の `description.txt` には書かない（[video.md](video.md) の「説明欄の文章」）。YouTube に上げる前には、公開後の URL を `--url` で入れ直す（[upload.md](upload.md) の「前提の確認」）。
-
 ### `--json` の出力
 
-成功したとき、`{"ok": true, "dir": "<作業フォルダの絶対パス>", "script": "<script.yaml の絶対パス>", "slides": <ストップの数>, "source": {<page.json の中身>}}` を出す。注意があるときは `warnings` を加える（[cli.md](cli.md)）。手元の資料のときも同じ形で、`source` に `local`・`contentHash` が入る。
+成功したとき、`{"ok": true, "dir": "<作業フォルダの絶対パス>", "script": "<script.yaml の絶対パス>", "slides": <ストップの数>, "source": {<page.json の中身>}}` を出す。注意があるときは `warnings` を加える（[cli.md](cli.md)）。
 
 ### 実際のページで確かめていない前提
 
@@ -154,13 +114,3 @@ banger.page の規約では、資料の著作権は作った人に残り、第�
 - **FETCH-022**: 最新の版が 2 の資料を版の指定のない `https://banger.page/alice/talk` で取得したとき、`page.json` の `version` が `2`、`url` が `https://banger.page/alice/talk/v/2` になり、版 2 の資料本体が保存される
 - **FETCH-023**: 資料本体が `bang-root` を持たないまま 30 秒たったとき、終了コード 1、`error.code` が `deck-not-found`、`error.message` が `資料本体が読み込まれませんでした（30 秒）` になり、作業フォルダに `source/deck.html` と `script.yaml` を作らない
 - **FETCH-024**: `languages="ja en"` の資料を `--lang fr --json` で取得したとき、`error.message` に `使える言語: ja, en` が含まれる
-- **FETCH-025**: 3つのストップを持つ手元の資料のフォルダ（`index.html` を持ち、ランタイムを外から読まない）を `--user alice` 付きで取得したとき、模した banger.page のサーバーへの要求が0回で、終了コード 0 になり、`slides/001.png`〜`slides/003.png`（どれも 1920x1080 の PNG）と、`bang-root` を持つ `source/deck.html` と `script.yaml` ができ、`script.yaml` の `source.user` が `alice`、`source.url` が `local:` で始まり、`source.version` が `0`、`source.local` が `true` になる
-- **FETCH-026**: 使う人のユーザー名が設定されていない状態で、手元の資料のフォルダを `--user` なしで取得したとき、終了コード 2、`error.code` が `username-required` になり、作業フォルダに `script.yaml` を作らない
-- **FETCH-027**: 手元の資料のフォルダを `--url https://banger.page/alice/talk` 付きで取得したとき、`page.json` と `script.yaml` の `source.url` が `https://banger.page/alice/talk` になる
-- **FETCH-028**: 手元の資料のフォルダを `--url https://example.com/x` 付きで取得したとき、終了コード 2、`error.code` が `unsupported-url` になり、作業フォルダに `script.yaml` を作らない
-- **FETCH-029**: 使う人のユーザー名が `bob` の状態で、手元の資料のフォルダを `--user alice --json` 付き（`--yes` なし）で取得したとき、終了コード 0 になり、標準エラーと `warnings` に `https://banger.page/terms` を含む注意が出ない
-- **FETCH-030**: 手元の資料のフォルダを取得した作業フォルダで、同じフォルダを `--force` 付きでもう一度取得したとき、中身が変わっていなければスライドの画像の更新日時が変わらない。`index.html` を変えて（ストップの背景色を変えるなど）`--force` 付きで取得したときは、画像が描き直されて新しい見た目になり、`page.json` の `contentHash` が変わる
-- **FETCH-031**: 手元の資料のフォルダを配る HTTP に、フォルダの外を指すパス（`/../x`）とドットファイル（`/.banger/deck.json`）を求めたとき、どちらも 404 が返り、`/index.html` には 200 で中身が返る
-- **FETCH-032**: `.banger/deck.json` に `{"slug": "talk"}` を持ち、`<title>` が `My Talk — banger.page` の手元の資料のフォルダを取得したとき、`page.json` の `slug` が `talk`、`title` が `My Talk` になる。`.banger/deck.json` のないフォルダ `my-deck` を取得したとき、`slug` が `my-deck` になる
-- **FETCH-033**: 存在しないパス、または `index.html` のないフォルダを `fetch` に渡したとき、終了コード 2、`error.code` が `target-not-found` になり、作業フォルダに `script.yaml` を作らない
-- **FETCH-034**: 資料の URL に `--user alice` または `--url https://banger.page/alice/talk` を付けて取得したとき、ページにアクセスせずに終了コード 2、`error.code` が `usage-error` になる

@@ -50,7 +50,6 @@
 <エンジンのクレジットの文言>
 ```
 
-- `source.url` が `local:` で始まるとき（手元の資料。[fetch.md](fetch.md) の「手元の資料」）は、`元の資料: <source.url>` の行を書かない（手元のパスを外に出さないため）。ほかの行はそのまま。
 - エンジンのクレジットの文言は [tts.md](tts.md) のもの（例 `VOICEVOX:ずんだもん`）。VOICEVOX とずんだもんの利用規約に従うため、必ず入れる。
 
 ### 結果
@@ -77,4 +76,3 @@
 - **VIDEO-016**: VIDEO-001 を `--json` 付きで行ったとき、`video` と `description` がそれぞれ作業フォルダの `video.mp4` と `description.txt` の絶対パス、`slides` が 2、`duration` が小数1桁以下の数で ffprobe で見た長さと 0.2 秒以内で一致する
 - **VIDEO-017**: `--json` を付けずに `render` して成功したとき、標準エラーに `video.mp4` の絶対パスと `動画を確かめてから upload してください` が出る
 - **VIDEO-018**: `render` したとき、`description.txt` の全文が「説明欄の文章」の形（`source` の値とクレジットの文言を入れたもの）と一致し、末尾が改行1つで終わる
-- **VIDEO-019**: `source.url` が `local:/tmp/decks/talk` の `script.yaml` を `render` したとき、`description.txt` に `local:`・`/tmp/decks/talk`・`元の資料:` が含まれず、`source.title`・`source.author`・`@<source.user>` と `VOICEVOX:ずんだもん` が含まれる

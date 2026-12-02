@@ -19,7 +19,6 @@
 - `video.mp4` と `description.txt` がある（なければ `error.code` は `video-missing`、`render` を先に実行するよう出す）。
 - `video.mp4` が `script.yaml` より新しい（古ければ `error.code` は `video-outdated`。台本を直したのに作り直していないため）。
 - クライアントの情報がある（なければ `error.code` は `youtube-client-missing`、作り方の案内を出す）。
-- `source.url` が `local:` で始まらない（手元の資料。[fetch.md](fetch.md) の「手元の資料」）。`local:` で始まるときは、資料を公開してから公開後の URL を `--url` で入れ直すよう促す。
 
 ### 確認
 

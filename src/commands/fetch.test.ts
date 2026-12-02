@@ -9,7 +9,6 @@ import type { Deck } from "../fetch/deck-text.js";
 import { formatPageJson, type PageInfo } from "../fetch/draft.js";
 import type { Io } from "../io.js";
 import { run } from "../main.js";
-import { contentHash } from "../fetch/local.js";
 import { chooseLang, LANG_IGNORED_WARNING } from "./fetch.js";
 
 let dir: string;
@@ -80,11 +79,11 @@ describe("URL の受け付け", () => {
     expect(JSON.parse(stdout).error.code).toBe("unsupported-url");
   });
 
-  test("-- のあとの --json は手元の資料のパスとして扱い、target-not-found を人に向けて出す", async () => {
+  test("-- のあとの --json は URL として扱い、unsupported-url を人に向けて出す", async () => {
     const { code, stdout, stderr } = await exec(["fetch", "--", "--json"]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
-    expect(stderr).toContain("手元の資料が見つかりません: --json");
+    expect(stderr).toContain("資料の URL ではありません: --json");
   });
 });
 
@@ -229,160 +228,6 @@ describe("保存した資料本体と画像のキャッシュ", () => {
     expect(code).toBe(1);
     expect(json.error.code).toBe("browser-failed");
     expect(await readdir(dir)).toEqual(["fake-chrome"]);
-  });
-});
-
-describe("資料の URL に手元の資料のオプションを付けたとき", () => {
-  test.each([
-    [["--user", "alice"]],
-    [["--url", "https://banger.page/alice/talk"]],
-  ])("%j はアクセスせずに usage-error で 2", async (extra) => {
-    const { code, stdout } = await exec(["fetch", "https://banger.page/alice/talk", "--out", join(dir, "w"), "--json", ...extra]);
-    expect(code).toBe(2);
-    expect(JSON.parse(stdout).error.code).toBe("usage-error");
-    expect(requests).toBe(0);
-    expect(await readdir(dir)).toEqual([]);
-  });
-});
-
-describe("手元の資料", () => {
-  const TWO_STOPS = `<!doctype html><html lang="ja"><head><title>My Talk — banger.page</title></head><body><bang-root>
-<bang-frame id="a"><p>一つ目</p></bang-frame><bang-frame id="b"><p>二つ目</p></bang-frame>
-<bang-path><bang-stop frame="a"></bang-stop><bang-stop frame="b"></bang-stop></bang-path></bang-root></body></html>`;
-
-  let deck: string;
-  let work: string;
-  let fakeChrome: string;
-
-  beforeEach(async () => {
-    deck = join(dir, "decks", "my-deck");
-    work = join(dir, "w");
-    fakeChrome = join(dir, "fake-chrome");
-    await mkdir(deck, { recursive: true });
-    await writeFile(join(deck, "index.html"), TWO_STOPS);
-    await writeFile(fakeChrome, "#!/bin/sh\nexit 1\n");
-    await chmod(fakeChrome, 0o755);
-  });
-
-  async function fetchLocal(extra: string[], env: Record<string, string> = {}) {
-    const result = await exec(["fetch", deck, "--out", work, "--json", ...extra], { CHROME_PATH: fakeChrome, ...env });
-    return { ...result, json: JSON.parse(result.stdout) };
-  }
-
-  test.each([
-    ["存在しないパス", "nothing"],
-    ["index.html のないフォルダ", "decks"],
-  ])("%s は target-not-found で 2、作業フォルダを作らない", async (_name, target) => {
-    const { code, stdout } = await exec(["fetch", join(dir, target), "--out", work, "--user", "alice", "--json"]);
-    expect(code).toBe(2);
-    expect(JSON.parse(stdout).error.code).toBe("target-not-found");
-    expect(requests).toBe(0);
-    expect((await readdir(dir)).sort()).toEqual(["decks", "fake-chrome"]);
-  });
-
-  test("ユーザー名が設定されておらず --user もなければ username-required で 2、指定のしかたを示す", async () => {
-    const { code, json } = await fetchLocal([]);
-    expect(code).toBe(2);
-    expect(json.error.code).toBe("username-required");
-    expect(json.error.message).toContain("--user <名前>");
-    expect(json.error.message).toContain("banger2movie config set username <名前>");
-    expect(await readdir(dir)).not.toContain("w");
-  });
-
-  test.each([[""], [" "], ["a/b"], ["a\\b"]])("--user %j は usage-error で 2", async (user) => {
-    const { code, json } = await fetchLocal(["--user", user]);
-    expect(code).toBe(2);
-    expect(json.error.code).toBe("usage-error");
-  });
-
-  test("--url が資料の URL の形でなければ unsupported-url で 2", async () => {
-    const { code, json } = await fetchLocal(["--user", "alice", "--url", "https://example.com/x"]);
-    expect(code).toBe(2);
-    expect(json.error.code).toBe("unsupported-url");
-    expect(await readdir(dir)).not.toContain("w");
-  });
-
-  test("作業フォルダに script.yaml があり --force がなければ、ブラウザを探す前に script-exists", async () => {
-    await mkdir(work);
-    await writeFile(join(work, "script.yaml"), "keep\n");
-    const { code, json } = await fetchLocal(["--user", "alice"], { CHROME_PATH: join(dir, "no-chrome") });
-    expect(code).toBe(1);
-    expect(json.error.code).toBe("script-exists");
-  });
-
-  describe("キャッシュ", () => {
-    async function prepare(info: PageInfo, slides: string[]): Promise<void> {
-      await mkdir(join(work, "source"), { recursive: true });
-      await mkdir(join(work, "slides"), { recursive: true });
-      await writeFile(join(work, "source", "page.json"), formatPageJson(info));
-      await writeFile(join(work, "source", "deck.html"), TWO_STOPS);
-      for (const name of slides) await writeFile(join(work, "slides", name), `old ${name}`);
-      await writeFile(join(work, "script.yaml"), "keep\n");
-    }
-
-    async function cachedInfo(): Promise<PageInfo> {
-      return {
-        url: `local:${deck}`,
-        user: "old",
-        slug: "old",
-        version: 0,
-        title: "古い題名",
-        lang: "ja",
-        author: "old",
-        fetchedAt: "2026-12-01T00:00:00.000Z",
-        local: true,
-        contentHash: await contentHash(deck),
-      };
-    }
-
-    test("中身と言語が同じなら、ブラウザを開かず画像を変えずに、page.json と script.yaml の source を今回の値で書き直す", async () => {
-      await prepare(await cachedInfo(), ["001.png", "002.png"]);
-      const before = (await stat(join(work, "slides", "001.png"))).mtimeMs;
-      const { code, json } = await fetchLocal(["--force", "--user", "alice", "--url", "https://banger.page/alice/talk/?x=1"]);
-      expect(code).toBe(0);
-      expect(requests).toBe(0);
-      expect(json.slides).toBe(2);
-      expect(json.warnings).toBeUndefined();
-      expect(json.source).toMatchObject({
-        url: "https://banger.page/alice/talk",
-        user: "alice",
-        slug: "my-deck",
-        version: 0,
-        title: "My Talk",
-        author: "alice",
-        local: true,
-      });
-      expect(json.source.fetchedAt).not.toBe("2026-12-01T00:00:00.000Z");
-      expect(JSON.parse(await readFile(join(work, "source", "page.json"), "utf8"))).toEqual(json.source);
-      const script = await readFile(join(work, "script.yaml"), "utf8");
-      expect(script).toContain("url: https://banger.page/alice/talk\n");
-      expect(script).toContain("local: true\n");
-      expect((await stat(join(work, "slides", "001.png"))).mtimeMs).toBe(before);
-    });
-
-    test("--url がなければ source.url は local:<資料のフォルダの絶対パス>", async () => {
-      await prepare(await cachedInfo(), ["001.png", "002.png"]);
-      const { code, json } = await fetchLocal(["--force", "--user", "alice"]);
-      expect(code).toBe(0);
-      expect(json.source.url).toBe(`local:${deck}`);
-    });
-
-    test.each([
-      ["中身が変わった", (info: PageInfo) => ({ ...info, contentHash: "0".repeat(64) }), ["001.png", "002.png"], []],
-      ["画像が欠けている", (info: PageInfo) => info, ["001.png"], []],
-      ["--refresh を付けた", (info: PageInfo) => info, ["001.png", "002.png"], ["--refresh"]],
-      ["資料の URL で取った source/", (info: PageInfo) => ({ ...info, local: undefined, contentHash: undefined, version: 1 }), ["001.png", "002.png"], []],
-    ])("%s ときは入口の HTML を開こうとし、失敗したら作業フォルダの前からの中身を変えない", async (_name, change, slides, extra) => {
-      await prepare(change(await cachedInfo()), slides);
-      const pageJson = await readFile(join(work, "source", "page.json"), "utf8");
-      const { code, json } = await fetchLocal(["--force", "--user", "alice", ...extra]);
-      expect(code).toBe(1);
-      expect(json.error.code).toBe("browser-failed");
-      expect(requests).toBe(0);
-      expect(await readFile(join(work, "source", "page.json"), "utf8")).toBe(pageJson);
-      expect(await readFile(join(work, "script.yaml"), "utf8")).toBe("keep\n");
-      expect((await readdir(work)).sort()).toEqual(["script.yaml", "slides", "source"]);
-    });
   });
 });
 

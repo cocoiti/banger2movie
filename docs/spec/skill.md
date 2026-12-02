@@ -33,12 +33,8 @@ banger.page の CLI の `banger skill install` と同じく、`banger2movie skil
 `SKILL.md` は日本語で書き、次を書く。
 
 - frontmatter の `description`: `banger.page の資料の URL から、読み上げ付きの動画を作り、YouTube に上げる。資料から動画を作る・動画を YouTube に上げる依頼で使う。`
-- いつ使うか: banger.page の資料の URL か、手元の banger の資料のフォルダから、読み上げ付きの動画を作る・YouTube に上げる依頼のとき。
-- 資料の取り方: 公開している資料は `banger2movie fetch <banger.page の URL>` で取る。CLI は banger.page の認証を持たない。まだ公開していない資料は、手元の資料のフォルダを `fetch` に渡す（[fetch.md](fetch.md) の「手元の資料」）。
-  - banger.page に上げてあるが公開していない自分の資料: エージェントが banger.page の MCP の `get`（`include_html: true`）で入口の HTML とファイルを取り、手元のフォルダに書いて `banger2movie fetch <フォルダ> --url <公開予定の URL>` に渡す。資料の一覧は MCP の `list` で見る（公開していない・公開を止めた資料が一覧に出るかは確かめていない、と書く）。
-  - 一度も上げていない資料: `index.html` のあるフォルダをそのまま `fetch` に渡す。MCP では取れない。
-  - 使う人のユーザー名が設定されていなければ `--user <名前>` が要る（`username-required`）。
-  - 手元の資料から作った動画を YouTube に上げる前に、資料を公開し、公開後の URL を `--url` で入れ直す。
+- いつ使うか: banger.page の資料の URL から、読み上げ付きの動画を作る・YouTube に上げる依頼のとき。
+- 資料の取り方: 公開している資料は `banger2movie fetch <banger.page の URL>` で取る。CLI は banger.page の認証を持たない。
 - 手順: `banger2movie fetch <URL> --json` → `script.yaml` の各スライドの `text`・`notes` とスライドの画像を見て `narration` を書く → `banger2movie validate <dir> --json` で誤りと未記入がないことを確かめる → `banger2movie render <dir> --json` → 動画のパスを人に示し、確かめてもらう → 人が上げてよいと言ったときだけ `banger2movie upload <dir>`。
 - 台本の書き方: `source.lang` の言語で書く。資料・ノートに書かれていない事実を足さない。1枚あたり数文にする。話者に合わせた口調にする（ずんだもんなら語尾を「〜のだ」「〜なのだ」にする）。`overview` などの `skip: true` のスライドには書かなくてよい。
 - `script.yaml` の項目と決まり（[script.md](script.md) の「項目の決まり」と同じ内容）。
@@ -62,4 +58,3 @@ banger.page の CLI の `banger skill install` と同じく、`banger2movie skil
 - **SKILL-012**: スキルのフォルダに `SKILL.md` がなくほかのファイルだけがあるとき、`skill uninstall --json` は終了コード 1、`error.code` が `not-our-skill` になり、そのファイルは残る
 - **SKILL-013**: `--project` を付けて入れたあと、`--project` を付けて `skill uninstall` したとき、今のディレクトリの `.claude/skills/banger2movie/` がなくなり、`HOME` の下のスキルのフォルダ（あれば）は残る
 - **SKILL-014**: 入れた `SKILL.md` に、`--privacy` を人の指示なしに付けないこと、終了コード 3、`confirmation-required`・`authorization-required` の扱い、`fetch` に資料の URL を渡すことが書かれ、`generate` の文字列がない
-- **SKILL-015**: 入れた `SKILL.md` の資料の取り方に、手元の資料のフォルダを `fetch` に渡すこと、MCP の `get` と `include_html`、`list`、`--url`、`--user`、`username-required`、一度も上げていない資料は MCP では取れないこと、YouTube に上げる前に公開後の URL を `--url` で入れ直すことが書かれている
