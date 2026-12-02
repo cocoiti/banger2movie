@@ -76,7 +76,6 @@ describe("run", () => {
 
   test.each([
     ["generate", "work"],
-    ["render", "work"],
     ["upload", "work"],
     ["skill", "install"],
     ["skill", "uninstall"],
@@ -150,10 +149,10 @@ describe("run", () => {
   });
 
   test("-- のあとの --json は JSON にしない", async () => {
-    const { code, stdout, stderr } = await exec("render", "--", "--json");
+    const { code, stdout, stderr } = await exec("upload", "--", "--json");
     expect(code).toBe(1);
     expect(stdout).toBe("");
-    expect(stderr).toBe("render はまだ実装されていません\n");
+    expect(stderr).toBe("upload はまだ実装されていません\n");
   });
 });
 

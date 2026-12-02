@@ -4,6 +4,24 @@ Turn a [banger.page](https://banger.page/) presentation into a narrated video an
 
 Design notes: [docs/design/concept.md](docs/design/concept.md) (in Japanese).
 
+## Usage
+
+### Text-to-speech (VOICEVOX)
+
+`banger2movie render` reads the narration aloud with a [VOICEVOX](https://voicevox.hiroshiba.jp/) engine running on your machine. Start the official engine image (CPU version, port 50021; the `cpu-latest` tag supports both arm64 and amd64) with Docker:
+
+```sh
+docker run --rm -p 127.0.0.1:50021:50021 voicevox/voicevox_engine:cpu-latest
+```
+
+The engine URL defaults to `http://127.0.0.1:50021`. To use another one, set the `VOICEVOX_URL` environment variable, or save it in the config (`VOICEVOX_URL` takes precedence):
+
+```sh
+banger2movie config set voicevoxUrl http://127.0.0.1:50021
+```
+
+Audio for each slide is cached in `audio/` of the working folder; only slides whose narration or voice settings changed are synthesized again.
+
 ## Development
 
 Requires Node.js 20 or later.

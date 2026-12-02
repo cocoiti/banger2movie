@@ -62,11 +62,11 @@
 ### 設定
 
 - 設定は `$XDG_CONFIG_HOME/banger2movie/config.yaml`（`XDG_CONFIG_HOME` が空かなければ `$HOME/.config/banger2movie/config.yaml`）に置く。YAML の最上位の連想配列にキーと値を書く。
-- 今のキーは `username`（使う人自身の banger.page のユーザー名）だけ。知らないキーを `config set` / `config get` すると終了コード 2、`error.code` が `unknown-config-key` で終わり、設定ファイルは変えない（なければ作らない）。
+- 今のキーは `username`（使う人自身の banger.page のユーザー名）と `voicevoxUrl`（VOICEVOX エンジンの URL。使い方は [tts.md](tts.md) の「VOICEVOX」）の2つ。知らないキーを `config set` / `config get` すると終了コード 2、`error.code` が `unknown-config-key` で終わり、設定ファイルは変えない（なければ作らない）。
 - `config set` の値は空でない文字列。空なら終了コード 2、`error.code` が `usage-error`。`config set` はフォルダがなければ作り、一時ファイルに書いてから置き換える。
 - 使う人のユーザー名は、環境変数 `BANGER2MOVIE_USERNAME` が空でなければその値、なければ設定ファイルの `username`、どちらもなければ未設定として扱う。
 - `config get <key>` は設定ファイルの値を1行で出す（環境変数は反映しない）。値がなければ何も出さず終了コード 1 で終わり、`--json` なら `error.code` が `config-not-set`。
-- `--json` の成功の形は、`config get`・`config set` とも `{"ok": true, "key": "username", "value": "<値>"}`。
+- `--json` の成功の形は、`config get`・`config set` とも `{"ok": true, "key": "<キー>", "value": "<値>"}`。
 - 設定ファイルが YAML として読めない、または最上位が連想配列でないときは、終了コード 1、`error.code` が `config-invalid` で終わる。
 
 ### ヘルプとバージョン
@@ -92,3 +92,5 @@
 - **CLI-013**: 設定ファイルがない状態で `config get username` を実行したとき、標準出力が空で、終了コード 1 になる
 - **CLI-014**: 確認が必要な場面で、`--json` なしで端末から確認に `n` と答えたとき、終了コード 1 になり、標準エラーに `中止しました` が出る
 - **CLI-015**: `validate --json` に存在しないパス、または `script.yaml` のないフォルダを渡したとき、終了コード 2 になり、標準出力が `ok` が `false`、`error.code` が `target-not-found` の JSON 1つだけになる
+- **CLI-016**: `config set voicevoxUrl http://127.0.0.1:50999` のあと `config get voicevoxUrl` を実行したとき、`http://127.0.0.1:50999` を出し、終了コード 0 になる
+- **CLI-017**: `render --json` に存在しないパス、または `script.yaml` のないフォルダを渡したとき、終了コード 2 になり、標準出力が `ok` が `false`、`error.code` が `target-not-found` の JSON 1つだけになる

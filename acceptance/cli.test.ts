@@ -76,10 +76,9 @@ describe("--json の出力", () => {
 });
 
 describe("まだ本体のないコマンド", () => {
-  const stubs = ["generate", "render", "upload", "skill"];
+  const stubs = ["generate", "upload", "skill"];
   const validArgs: Record<string, string[]> = {
     generate: ["work"],
-    render: ["work"],
     upload: ["work"],
     skill: ["install"],
   };
@@ -97,7 +96,7 @@ describe("まだ本体のないコマンド", () => {
   });
 
   test("CLI-002: 各コマンドの --help は 0", async () => {
-    for (const name of [...stubs, "validate", "config"]) {
+    for (const name of [...stubs, "validate", "render", "config"]) {
       const result = await sandbox.run([name, "--help"]);
       expect(result.code, name).toBe(0);
       expect(result.stdout, name).toContain(name);

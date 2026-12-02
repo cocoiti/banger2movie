@@ -1,5 +1,5 @@
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { join } from "node:path";
 import { Document, isScalar, Scalar, visit } from "yaml";
 import { DEFAULTS } from "../script.js";
 import type { DeckStop } from "./deck-text.js";
@@ -104,15 +104,3 @@ export async function writeSource(workDir: string, info: PageInfo, deckHtml: str
   }
 }
 
-/** ファイルを一時ファイルに書いてから置き換える。 */
-export async function writeFileAtomic(path: string, content: string): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  const tmp = join(dirname(path), `.${basename(path)}.${process.pid}.${Date.now()}.tmp`);
-  try {
-    await writeFile(tmp, content, "utf8");
-    await rename(tmp, path);
-  } catch (error) {
-    await rm(tmp, { force: true });
-    throw error;
-  }
-}
