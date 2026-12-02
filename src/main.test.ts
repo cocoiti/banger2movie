@@ -106,6 +106,23 @@ describe("run", () => {
     expect(stdout).toContain("--privacy");
   });
 
+  test("コマンドの前の --json は、コマンドのあとに -- があっても JSON にする", async () => {
+    const { code, stdout, stderr } = await exec("--json", "skill", "--", "install");
+    expect(code).toBe(1);
+    expect(stderr).toBe("");
+    expect(JSON.parse(stdout)).toEqual({
+      ok: false,
+      error: { code: "not-implemented", message: "skill はまだ実装されていません" },
+    });
+  });
+
+  test("コマンドの前の --help は、コマンドのあとに -- があってもそのコマンドの使い方", async () => {
+    const { code, stdout, stderr } = await exec("--help", "config", "--", "x");
+    expect(code).toBe(0);
+    expect(stderr).toBe("");
+    expect(stdout).toContain("banger2movie config");
+  });
+
   test.each([
     [["fetch"], "引数が足りません"],
     [["validate", "a", "b"], "余分な引数: b"],

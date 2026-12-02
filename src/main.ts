@@ -90,10 +90,12 @@ function splitCommand(argv: readonly string[]): SplitArgs {
     else if (arg.startsWith("-")) throw new UsageError(`不明なオプション: ${arg}`);
     else {
       result.name = arg;
-      result.rest = argv.slice(i + 1);
-      // コマンドの前の --help は、そのコマンドの --help として扱う。
-      if (result.help) result.rest.push("--help");
-      if (argv.slice(0, i).includes("--json")) result.rest.push("--json");
+      // コマンドの前の --help・--json は、そのコマンドのオプションとして扱う。
+      // rest に `--` があっても位置引数にならないよう、先頭に置く。
+      const carried: string[] = [];
+      if (result.help) carried.push("--help");
+      if (argv.slice(0, i).includes("--json")) carried.push("--json");
+      result.rest = [...carried, ...argv.slice(i + 1)];
       break;
     }
   }
