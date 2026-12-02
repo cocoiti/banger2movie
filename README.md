@@ -1,12 +1,88 @@
 # banger2movie
 
-Turn a [banger.page](https://banger.page/) presentation into a narrated video and upload it to YouTube. (Work in progress.)
+Turn a [banger.page](https://banger.page/) presentation into a narrated video and upload it to YouTube. The narration is written by an AI agent (Claude Code), read aloud by [VOICEVOX](https://voicevox.hiroshiba.jp/), and joined with the slides into `video.mp4` by ffmpeg. (Work in progress.)
 
-Design notes: [docs/design/concept.md](docs/design/concept.md) (in Japanese).
+This README has two parts: [For humans](#for-humans) (what you do and decide) and [For agents](#for-agents) (what an AI agent running the skill must follow). Design notes: [docs/design/concept.md](docs/design/concept.md) (in Japanese).
 
-## Usage
+## For humans
 
-### Text-to-speech (VOICEVOX)
+### What it does
+
+1. You give the presentation (a banger.page URL, or a local deck folder) to your AI agent.
+2. The agent fetches it, writes the narration, and renders `video.mp4` and `description.txt`.
+3. You check the video, and decide whether it may be uploaded to YouTube.
+
+You never need an LLM API key: the agent writes the narration itself.
+
+### Requirements
+
+- Node.js 20 or later
+- Google Chrome or Chromium (to draw the slides; set `CHROME_PATH` if it is not found)
+- ffmpeg (`brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Ubuntu)
+- a VOICEVOX engine running on your machine (see [Text-to-speech](#text-to-speech-voicevox))
+- for uploading: your own Google Cloud project (see [Uploading to YouTube](#uploading-to-youtube-setup-and-limits))
+- Claude Code, to use the skill
+
+### Install
+
+banger2movie is not published to npm yet. Build it from a clone and link the command:
+
+```sh
+git clone https://github.com/cocoiti/banger2movie.git
+cd banger2movie
+npm ci
+npm run build
+npm link
+```
+
+Then install the skill into Claude Code (it goes to `~/.claude/skills/banger2movie/`; add `--project` to put it in the current project's `.claude/skills/` instead):
+
+```sh
+banger2movie skill install
+```
+
+### Ask the agent
+
+In Claude Code, ask in your own words, for example:
+
+> Make a video from this presentation: https://banger.page/...
+
+or, for a deck that is not published yet, give the path of the deck folder. The agent runs the commands and writes the narration. You only do three things: ask, check the video, and decide whether to upload.
+
+### Check the result
+
+The agent shows you the output files in the working folder (`out/<user>-<slug>/` by default):
+
+- `video.mp4`: watch it all the way through. If something is off, tell the agent what to change; it edits `script.yaml` and renders again.
+- `description.txt`: the text for the YouTube description. It includes the link to the original deck and the VOICEVOX credit.
+
+The agent does not upload until you say so.
+
+### Uploading to YouTube
+
+When you approve, the agent runs `banger2movie upload`. Videos are uploaded as **private** unless you explicitly ask for `unlisted` or `public`. Videos uploaded from a Google Cloud project that Google has not audited stay private whatever you ask. The one-time setup (your own Google Cloud project and OAuth client) is described in [Uploading to YouTube (setup and limits)](#uploading-to-youtube-setup-and-limits) below. If the deck was a local folder, publish it on banger.page first (see "Decks from a local folder" below).
+
+### Terms and credits
+
+- The copyright of a banger.page presentation stays with its author. Use other people's presentations only with their permission. When a deck may not be yours, `fetch` shows a notice and asks you to confirm.
+- Follow the [VOICEVOX terms of use](https://voicevox.hiroshiba.jp/term/) and the terms of the voice you use (the default is ずんだもん). The credit (for example `VOICEVOX:ずんだもん`) is written to `description.txt`; keep it in the video description.
+- Follow the [YouTube Terms of Service](https://www.youtube.com/t/terms) and the [YouTube API Services Terms](https://developers.google.com/youtube/terms/api-services-terms-of-service).
+
+### Using the CLI without an agent
+
+```sh
+banger2movie fetch <banger.page URL or deck folder>   # makes out/<user>-<slug>/ with script.yaml
+$EDITOR out/<user>-<slug>/script.yaml                 # write each slide's "narration"
+banger2movie validate out/<user>-<slug>
+banger2movie render out/<user>-<slug>                 # video.mp4 and description.txt
+banger2movie upload out/<user>-<slug>                 # asks first; private by default
+```
+
+`banger2movie <command> --help` shows the options. Settings are read with `banger2movie config get <key>` and written with `config set <key> <value>` (`username`, `voicevoxUrl`).
+
+### Setup details
+
+#### Text-to-speech (VOICEVOX)
 
 `banger2movie render` reads the narration aloud with a [VOICEVOX](https://voicevox.hiroshiba.jp/) engine running on your machine. Start the official engine image (CPU version, port 50021; the `cpu-latest` tag supports both arm64 and amd64) with Docker:
 
@@ -22,11 +98,11 @@ banger2movie config set voicevoxUrl http://127.0.0.1:50021
 
 Audio for each slide is cached in `audio/` of the working folder; only slides whose narration or voice settings changed are synthesized again.
 
-### Video (ffmpeg)
+#### Video (ffmpeg)
 
 `banger2movie render` then joins the slide images and audio into `video.mp4` with [ffmpeg](https://ffmpeg.org/), and writes `description.txt` (the text for the YouTube description, including the VOICEVOX credit). Install ffmpeg first (`brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Ubuntu). To use an ffmpeg that is not on `PATH`, set the `FFMPEG_PATH` environment variable. Check the video before you upload it.
 
-### Uploading to YouTube
+#### Uploading to YouTube (setup and limits)
 
 `banger2movie upload <dir>` uploads `video.mp4` with the YouTube Data API v3. It uses your own Google Cloud project and OAuth client; the credentials and tokens stay on your machine. Videos are uploaded as private unless you pass `--privacy unlisted` or `--privacy public`, and the command asks before uploading (`--yes` skips the question).
 
@@ -43,6 +119,57 @@ Never commit `youtube-client.json` or `youtube-token.json`, and never paste thei
 
 **Decks from a local folder.** If you made the video from a local deck folder (`source.url` starts with `local:`), `upload` stops with `source-local`. Publish the deck on banger.page, change `source.url` in `script.yaml` to the published URL, run `banger2movie render` again (so `description.txt` links to the deck), and then upload.
 
+## For agents
+
+This section is for an AI agent (Claude Code) that has the skill. The full rules are in [skill/SKILL.md](skill/SKILL.md), which is the source of truth: it is installed by `banger2movie skill install`, and this section does not repeat it. If they differ, follow `skill/SKILL.md`.
+
+### Install the skill
+
+`banger2movie skill install [--project] [--yes] [--json]` puts `SKILL.md` in `~/.claude/skills/banger2movie/` (or `.claude/skills/banger2movie/` with `--project`). `banger2movie skill uninstall` removes it.
+
+### Command order
+
+1. `banger2movie fetch <URL or deck folder> --json` makes a working folder with a draft `script.yaml` and slide images.
+2. Write each slide's `narration` in `script.yaml` (from its `text`, `notes` and image).
+3. `banger2movie validate <dir> --json` until `{"ok": true, "errors": [], "missingNarration": []}`.
+4. `banger2movie render <dir> --json` makes `video.mp4` and `description.txt`.
+5. Show the human the video path and wait for them to check it. Go back to 3 for fixes.
+6. Only after the human says it may be uploaded: `banger2movie upload <dir>`.
+
+### `--json` output
+
+With `--json`, stdout is exactly one JSON value plus a newline. Success is `{"ok": true, ...}` and failure is `{"ok": false, "error": {"code": "<id>", "message": "<text>"}}`; notices come as `"warnings": [...]`. Exit codes: 0 success, 1 failure while running, 2 usage error, 3 a human is needed (`confirmation-required`, `authorization-required`). The success shapes are:
+
+- `fetch`: `{"ok": true, "dir", "script", "slides", "source": {...}}`
+- `validate`: `{"ok": true, "errors": [], "missingNarration": []}`
+- `render`: `{"ok": true, "video", "description", "duration", "slides"}`
+
+Details per command are in [docs/spec/](docs/spec/README.md) ([cli.md](docs/spec/cli.md) for the common rules).
+
+### `script.yaml` and writing the narration
+
+The fields and their rules are in the table in [skill/SKILL.md](skill/SKILL.md). The rules for the narration:
+
+- Write in the language of `source.lang`.
+- Do not add facts that are not in the slide's `text`, `notes` or image.
+- Keep each slide to a few sentences, in the tone of the speaker (`voice.speaker`; for the default ずんだもん, end sentences with 「〜のだ」).
+- Slides with `skip: true` are not in the video and need no narration.
+- Do not change other fields unless the human asks.
+
+### A URL or a local folder
+
+- A published deck: pass its URL to `fetch`.
+- A deck that is not published: pass the deck folder (with `index.html`) to `fetch`; banger.page is not contacted. Add `--url <the URL it will have>` if you know it, and `--user <name>` if `username-required` stops you. `skill/SKILL.md` explains how to get a deck that is on banger.page but not public through its MCP.
+- A video made from a local deck cannot be uploaded while `source.url` starts with `local:` (`upload` stops with `source-local`). The human publishes the deck, you set `source.url` to the published URL, and run `render` again.
+
+### What an agent must not do
+
+- Do not run `upload` before the human has checked the video and said to upload it.
+- Do not leave out the notice that `fetch` prints for someone else's deck: show its text to the human as is, and do not add `--yes` without their consent (and do not rerun with `--yes` on your own).
+- Do not pass `--privacy unlisted` or `--privacy public` unless the human asked for it.
+- Do not delete a written `script.yaml` (`--force`) unless the human says it may be discarded.
+- Do not commit or print `youtube-client.json` or `youtube-token.json`.
+
 ## Development
 
 Requires Node.js 20 or later.
@@ -52,6 +179,8 @@ npm ci
 npm test          # build, typecheck, unit tests (src/**/*.test.ts), acceptance tests (acceptance/)
 npm run lint
 ```
+
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
 Specs live in [docs/spec/](docs/spec/README.md) and design decisions in [docs/adr/](docs/adr/README.md).
 
