@@ -110,7 +110,9 @@ async function readDeckHtml(frame: Frame | null, deadline: number, timeoutMs: nu
   if (frame === null) throw timeout;
   try {
     await frame.waitForSelector("bang-root", { timeout: Math.max(deadline - Date.now(), 1) });
-    await frame.waitForFunction('document.readyState === "complete"', {
+    // 文書の解析が終わる（DOMContentLoaded）まで待つ。画像などの読み込み（load）は待たない。
+    // 遅い画像は画像化の各ストップで待ち、上限を超えれば snapshot-failed にする（docs/spec/snapshot.md）。
+    await frame.waitForFunction('document.readyState !== "loading"', {
       timeout: Math.max(deadline - Date.now(), 1),
     });
   } catch {

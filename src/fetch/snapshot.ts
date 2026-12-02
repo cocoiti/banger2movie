@@ -87,8 +87,8 @@ const PREPARE_STOP = `async (index, settleMs, loadMs) => {
   await Promise.race([frames, sleep(Math.max(settleUntil - Date.now(), 0))]);
 
   const loadUntil = Date.now() + loadMs;
-  const fonts = await Promise.race([document.fonts.ready.then(() => "done"), sleep(loadMs)]);
-  if (fonts === "timeout") return { ok: false, reason: "フォントの読み込みが " + loadMs + " ミリ秒で終わりませんでした" };
+  // document.fonts.ready は文書の load（画像を含む）が終わるまで決まらないため使わず、読み込み中のフォントを数える。
+  const pendingFonts = () => [...document.fonts].filter((font) => font.status === "loading");
   const pendingImages = () =>
     [...document.images].filter((image) => {
       if (image.complete || image.getClientRects().length === 0) return false;
@@ -96,6 +96,14 @@ const PREPARE_STOP = `async (index, settleMs, loadMs) => {
       return rect.right >= 0 && rect.bottom >= 0 && rect.left <= innerWidth && rect.top <= innerHeight;
     });
   for (;;) {
+    const fonts = pendingFonts();
+    if (fonts.length > 0) {
+      if (Date.now() >= loadUntil) {
+        return { ok: false, reason: "フォントの読み込みが " + loadMs + " ミリ秒で終わりませんでした（" + fonts[0].family + "）" };
+      }
+      await sleep(Math.min(50, Math.max(loadUntil - Date.now(), 0)));
+      continue;
+    }
     const pending = pendingImages();
     if (pending.length === 0) return { ok: true };
     if (Date.now() >= loadUntil) {
