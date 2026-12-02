@@ -44,9 +44,14 @@ export function canonicalUrl(ref: DeckRef & { version: number }): string {
   return `${BANGER_ORIGIN}${deckPath(ref)}`;
 }
 
-/** 資料のページを開くときの URL。接続先は `BANGER2MOVIE_BANGER_ORIGIN` があればその origin にする。 */
-export function pageUrl(ref: DeckRef, env: NodeJS.ProcessEnv): string {
-  return `${connectOrigin(env)}${deckPath(ref)}`;
+/**
+ * 資料のページを開くときの URL。接続先は `BANGER2MOVIE_BANGER_ORIGIN` があればその origin にする。
+ * `lang` を渡すと `?lang=<言語>` を付ける（ページが資料本体の iframe に同じ言語を渡す。
+ * docs/adr/2026-12-02-snapshot-fill-viewport-and-goto-api.md）。
+ */
+export function pageUrl(ref: DeckRef, env: NodeJS.ProcessEnv, lang?: string): string {
+  const query = lang === undefined ? "" : `?${new URLSearchParams({ lang }).toString()}`;
+  return `${connectOrigin(env)}${deckPath(ref)}${query}`;
 }
 
 /** 接続先の origin。環境変数が空でなければその origin、なければ `https://banger.page`。 */

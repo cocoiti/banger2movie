@@ -115,7 +115,7 @@ slides:
 
 ## 受け入れ条件
 
-- **SCRIPT-001**: `fetch` が書いた `script.yaml` を `validate` したとき、誤りがなく終了コード 0 になり、すべてのスライドの番号が未記入として報告される
+- **SCRIPT-001**: `fetch` が書いた `script.yaml` を `validate` したとき、誤りがなく終了コード 0 になり、`skip` が `false` のすべてのスライドの番号が未記入として報告される（`skip: true` の `overview` のスライドは入らない。SCRIPT-008）
 - **SCRIPT-002**: `fetch` が書いた `script.yaml` の `slides` の数がストップの数と同じで、各 `image` が `slides/` の画像を指し、`text`・`notes` が [fetch.md](fetch.md) の「ストップごとのテキスト」で取り出したものと同じになる
 - **SCRIPT-003**: `fetch` が書いた `script.yaml` で、`overview` のストップのスライドの `skip` が `true`、それ以外が `false` になる
 - **SCRIPT-004**: 改行を含む `text` を持つ下書きが、YAML のブロックの形（`|`）で書かれ、読み直したときに元の文字列と同じになる

@@ -1,7 +1,8 @@
-import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
+import { readPng } from "./helpers/png.js";
 import { chromePathForTests, deckHtml, MockBanger } from "./helpers/banger.js";
 import { parseSingleJson, Sandbox, type CliResult } from "./helpers/cli.js";
 
@@ -329,4 +330,67 @@ describe("ブラウザの探索", () => {
     expect(stderr).toContain("CHROME_PATH で場所を指定できます");
     expect(banger.count()).toBe(0);
   });
+});
+
+describe("キャッシュと版", () => {
+  test(
+    "FETCH-006: 版を指定した URL の2回目は要求 0 回で deck.html が変わらず、--refresh では開き直して書き直す",
+    async () => {
+      const url = "https://banger.page/alice/talk/v/2";
+      expect((await fetchJson(url)).code).toBe(0);
+      const deckPath = join(work, "source", "deck.html");
+      const old = new Date(Date.now() - 3_600_000);
+      await utimes(deckPath, old, old);
+      const before = (await stat(deckPath)).mtimeMs;
+      banger.reset();
+      expect((await fetchJson(url, ["--force"])).code).toBe(0);
+      expect(banger.count()).toBe(0);
+      expect((await stat(deckPath)).mtimeMs).toBe(before);
+      expect((await fetchJson(url, ["--force", "--refresh"])).code).toBe(0);
+      expect(banger.count("page")).toBeGreaterThan(0);
+      expect((await stat(deckPath)).mtimeMs).not.toBe(before);
+    },
+    BROWSER_TIMEOUT * 3,
+  );
+
+  test(
+    "FETCH-018: 版や言語が変わると資料のページを開いて画像を描き直す",
+    async () => {
+      expect((await fetchJson("https://banger.page/alice/talk/v/1")).code).toBe(0);
+      const first = join(work, "slides", "001.png");
+      const old = new Date(Date.now() - 3_600_000);
+      await utimes(first, old, old);
+      const before = (await stat(first)).mtimeMs;
+      banger.reset();
+      expect((await fetchJson("https://banger.page/alice/talk/v/2", ["--force"])).code).toBe(0);
+      expect(banger.count("page")).toBeGreaterThan(0);
+      expect((await readPageJson()).version).toBe(2);
+      expect((await stat(first)).mtimeMs).not.toBe(before);
+      expect(await exists(join(work, "slides", "003.png"))).toBe(true);
+      expect((await readPng(first)).width).toBe(1920);
+
+      expect((await fetchJson("https://banger.page/alice/multi/v/1", ["--force", "--lang", "ja"])).code).toBe(0);
+      await utimes(first, old, old);
+      banger.reset();
+      expect((await fetchJson("https://banger.page/alice/multi/v/1", ["--force", "--lang", "en"])).code).toBe(0);
+      expect(banger.count("page")).toBeGreaterThan(0);
+      expect((await readPageJson()).lang).toBe("en");
+      expect((await stat(first)).mtimeMs).toBeGreaterThan(old.getTime() + 1000);
+    },
+    BROWSER_TIMEOUT * 3,
+  );
+
+  test(
+    "SCRIPT-001: fetch が書いた script.yaml を validate すると誤りなく 0 で、skip でないスライドが未記入になる",
+    async () => {
+      expect((await fetchJson("https://banger.page/alice/talk/v/2")).code).toBe(0);
+      const result = await sandbox.run(["validate", work, "--json"]);
+      expect(result.code, result.stderr).toBe(0);
+      const json = parseSingleJson(result.stdout) as { ok: boolean; errors: unknown[]; missingNarration: number[] };
+      expect(json.ok).toBe(true);
+      expect(json.errors).toEqual([]);
+      expect(json.missingNarration).toEqual([1, 2]);
+    },
+    BROWSER_TIMEOUT,
+  );
 });

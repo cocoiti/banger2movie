@@ -124,6 +124,44 @@ export class MockBanger {
   }
 }
 
+/**
+ * 模した資料の実行部分。実際の banger.page の資料本体と同じく、`bang-root` に `goto(<ストップ>, <段階 | "last">)` と
+ * `getState()` を持たせる（docs/adr/2026-12-02-snapshot-fill-viewport-and-goto-api.md）。
+ * ストップのフレームだけを画面いっぱいに見せ、`data-step` の要素はその段階になるまで隠す。
+ */
+const MOCK_RUNTIME = `<style>
+html, body { margin: 0; height: 100%; }
+bang-root { display: block; position: relative; width: 100%; height: 100%; overflow: hidden; }
+bang-frame { display: none; position: absolute; inset: 0; }
+bang-frame[data-active] { display: block; }
+bang-frame bang-frame, bang-path, bang-notes { display: none; }
+[data-step][data-hidden] { visibility: hidden; }
+</style>
+<script>
+customElements.define("bang-root", class extends HTMLElement {
+  connectedCallback() {
+    this.state = { stop: 0, step: 0 };
+    this.stops = [...this.querySelectorAll("bang-path bang-stop")];
+    this.show();
+  }
+  async goto(stop, step) {
+    const target = this.stops[stop];
+    const steps = Number(target?.getAttribute("steps") ?? 0);
+    this.state = { stop, step: step === "last" ? steps : step };
+    this.show();
+  }
+  getState() {
+    return { ...this.state };
+  }
+  show() {
+    const target = this.stops[this.state.stop];
+    const id = target?.getAttribute("frame");
+    for (const frame of this.querySelectorAll("bang-frame")) frame.toggleAttribute("data-active", frame.id === id);
+    for (const el of this.querySelectorAll("[data-step]")) el.toggleAttribute("data-hidden", Number(el.dataset.step) > this.state.step);
+  }
+});
+</script>`;
+
 /** 資料本体の HTML。 */
 export function deckHtml(body: string, options: { languages?: string; lang?: string } = {}): string {
   const languages = options.languages === undefined ? "" : ` languages="${options.languages}"`;
@@ -131,7 +169,7 @@ export function deckHtml(body: string, options: { languages?: string; lang?: str
 <html lang="${options.lang ?? "ja"}"><head><meta charset="utf-8"><title>deck</title></head>
 <body><bang-root${languages}>
 ${body}
-</bang-root></body></html>`;
+</bang-root>${MOCK_RUNTIME}</body></html>`;
 }
 
 /** 受け入れテストの子プロセスに渡す CHROME_PATH（テストを動かす環境の Chrome）。 */

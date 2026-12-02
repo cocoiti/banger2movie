@@ -64,5 +64,6 @@ related: [docs/spec/video.md, src/render.ts]
 | cross | 1 | [index/cross.md](index/cross.md) |
 | fetch | 3 | [index/fetch.md](index/fetch.md) |
 | operations | 1 | [index/operations.md](index/operations.md) |
+| snapshot | 2 | [index/snapshot.md](index/snapshot.md) |
 | （置き換え済み・廃止・取り下げ） | 0 | [index/inactive.md](index/inactive.md) |
 <!-- adr-index:end -->
