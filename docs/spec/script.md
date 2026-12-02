@@ -107,10 +107,10 @@ slides:
 
 `fetch`（[fetch.md](fetch.md)）は、次の内容の `script.yaml` を書く。
 
-- 先頭に、台本を書いてから `banger2movie render` を実行することを示すコメントを置く。
+- 先頭に、台本を書いてから `banger2movie render` を実行することを示すコメント `# 各スライドの narration（台本）を書いてから、banger2movie render <このフォルダ> を実行してください。` を置く。
 - `source` は取得した資料の情報。`source.lang` は `source/page.json` の `lang`（[fetch.md](fetch.md) の「資料の情報」）。
 - `video` と `voice` は既定の値。
-- `slides` はストップの順に1つずつで、`image` はスライドの画像のパス、`text` と `notes` は取り出したテキスト、`narration` は空文字、`pause` は `0.5`、`skip` は `overview` のストップなら `true`、それ以外は `false`。
+- `slides` はストップの順に1つずつで、`image` はスライドの画像のパス（`slides/<3桁の番号>.png`。[snapshot.md](snapshot.md)）、`text` と `notes` は取り出したテキスト、`narration` は空文字、`pause` は `0.5`、`skip` は `overview` のストップなら `true`、それ以外は `false`。
 - 複数行の文字列は YAML のブロックの形（`|`）で書く。
 
 ## 受け入れ条件

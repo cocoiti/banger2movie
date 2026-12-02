@@ -15,7 +15,11 @@
 - 複数の言語を持つ資料は、`fetch` の `--lang` の言語（[fetch.md](fetch.md) の「ストップごとのテキスト」）で描く。
 - 画像の数はストップの数と同じにする。描けなかったストップがあれば、`fetch` は終了コード 1、`error.code` が `snapshot-failed` で終わり、どのストップかを `error.message` に書く。
 - キャッシュが使えるとき（[fetch.md](fetch.md) の「資料本体の保存とキャッシュ」。版と言語が同じで画像がそろっている）は描き直さない。それ以外（版や言語が変わった、画像が欠けている、`--refresh`）は、資料のページを開いて全ストップを描き直し、前の画像で番号がストップの数より大きいものは消す。
-- Chrome も Chromium も見つからないときは、入れ方を標準エラーに出して終了コード 1、`error.code` が `browser-not-found` で終わる。
+- ブラウザは次の順に探す。システムに入っている Chrome か Chromium を使い、ブラウザ本体は同梱しない。
+  1. 環境変数 `CHROME_PATH` が空でなければ、そのパスだけを使う。実行できるファイルでなければ、ほかを探さずに `browser-not-found` で終わる。
+  2. `PATH` の中の `google-chrome`・`google-chrome-stable`・`chromium`・`chromium-browser`（この順）。
+  3. macOS の `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`。
+- Chrome も Chromium も見つからないときは、標準エラーに入れ方（`macOS: Google Chrome を入れてください`・`Ubuntu: sudo apt install chromium-browser`・`CHROME_PATH で場所を指定できます`）を出して終了コード 1、`error.code` が `browser-not-found` で終わる。
 
 ## 受け入れ条件
 
@@ -27,3 +31,4 @@
 - **SNAP-006**: ブラウザが見つからない環境で取得したとき、終了コード 1、`error.code` が `browser-not-found` になる
 - **SNAP-007**: `slides/002.png` を消した作業フォルダで、同じ URL を `--force` 付きでもう一度取得したとき、資料のページが開かれ、全ストップの画像がそろう
 - **SNAP-008**: 5つのストップの版で取得した作業フォルダで、3つのストップの版を `--force` 付きで取得したとき、`slides/` には `001.png`〜`003.png` だけが残る
+- **SNAP-009**: `CHROME_PATH` に存在しないパスを指定して取得したとき、ほかの場所に Chrome があっても終了コード 1、`error.code` が `browser-not-found` になり、標準エラーに `CHROME_PATH で場所を指定できます` が出る

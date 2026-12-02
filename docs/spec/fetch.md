@@ -9,8 +9,8 @@ banger.page への負荷を抑えるため、取得は1件ずつ行い、取得�
 ## 用語
 
 - **資料の URL**: `https://banger.page/<ユーザー名>/<スラッグ>`、または版を指定した `https://banger.page/<ユーザー名>/<スラッグ>/v/<版>`。末尾の `/`、クエリ、`#` 以降は無視する。
-- **ユーザー名**: 資料の URL の1つ目の区切り。資料の作者を表す。
-- **スラッグ**: 資料の URL の2つ目の区切り。
+- **ユーザー名**: 資料の URL の1つ目の区切り。資料の作者を表す。URL の表記のまま使い、大文字と小文字を変えない。
+- **スラッグ**: 資料の URL の2つ目の区切り。URL の表記のまま使う。
 - **版**: 資料の版の番号（1以上の整数）。URL で指定がなければ、ページが表示する最新の版。
 - **資料本体**: ページの `iframe#deck` の中に読み込まれる HTML（`bang-root` を持つ）。
 - **ストップ**: 資料本体の `bang-path` の中の `bang-stop`。文書の順に1から番号を振る。
@@ -20,25 +20,30 @@ banger.page への負荷を抑えるため、取得は1件ずつ行い、取得�
 
 ### URL の受け付け
 
-- 資料の URL の形に合わないもの（banger.page 以外のホスト、`http:`、区切りが足りない・多い、`/tags` などのサイトのページ）は、取得を始めずに終了コード 2、`error.code` が `unsupported-url` で終わる。
+- 資料の URL の形に合わないもの（banger.page 以外のホスト、`http:`、区切りが足りない・多い、`/tags` などのサイトのページ、`/v/` のあとが1以上の整数でないもの（`/v/0`・`/v/abc` など））は、取得を始めずに終了コード 2、`error.code` が `unsupported-url` で終わる。
+- URL の形の判定は文字列だけで行う。接続先は、環境変数 `BANGER2MOVIE_BANGER_ORIGIN` があればその origin に置き換える（[operations.md](operations.md)）。
 - ページが 404 のときは終了コード 1、`error.code` が `not-found`。ページに `iframe#deck` がないときは終了コード 1、`error.code` が `deck-not-found`。
+- 資料のページを開いてから、資料本体が `bang-root` を持つまで最大 30 秒待つ。超えたときは終了コード 1、`error.code` が `deck-not-found`、`error.message` が `資料本体が読み込まれませんでした（30 秒）` で終わる。
 
 ### 資料の情報
 
-ページから次を読み、`source/page.json` に保存する。
+ページから次を読み、`source/page.json` に保存する。キーはこの順に並べ、インデント 2 の JSON で書き、末尾に改行を置く。
 
-- `url`: 資料の URL（版の指定があればそれを含めた正規の形）
-- `user`・`slug`・`version`: ユーザー名・スラッグ・版
-- `title`: 資料の題名（ページの `h1` のテキスト）
+- `url`: 資料の正規の URL `https://banger.page/<ユーザー名>/<スラッグ>/v/<版>`。版を指定しない URL でも、解決した版を含める
+- `user`・`slug`・`version`: ユーザー名・スラッグ・版（`version` は整数）
+- `title`: 資料の題名（ページの資料の見出し `header.deck-head h1` のテキスト）
 - `lang`: 使った言語（`--lang`、省略時は資料の `languages` の最初、`languages` のない資料は資料本体の `<html lang>`、それもなければ `ja`）
-- `author`: 作者の表示名（ページの作者の欄の名前）
-- `fetchedAt`: 取得した日時（ISO 8601）
+- `author`: 作者の表示名（ページの作者の欄 `header.deck-head a.author` の表示名。PRO などのバッジの文字は含めない）
+- `fetchedAt`: 取得した日時（ISO 8601、UTC）
+
+版は、ページの `iframe#deck` の `src`（`https://<資料本体の origin>/<スラッグ>/v<版>/`）から知る。
 
 ### 資料本体の保存とキャッシュ
 
-- 資料本体の DOM を、読み込みが終わった時点の HTML として `source/deck.html` に保存する。
+- 資料本体の DOM を、読み込みが終わった時点の HTML として `source/deck.html` に保存する。中身は `iframe#deck` の文書の `documentElement` の HTML で、先頭に `<!doctype html>` を置く。
+- `source/` は一時フォルダに作ってから置き換える。取得が途中で失敗したときは、途中のファイルも `script.yaml` も残さない。
 - **キャッシュが使えるとき**: 作業フォルダの `source/page.json` のユーザー名・スラッグ・版・言語（`lang`）が今回と同じで、`source/deck.html` と全ストップのスライドの画像（[snapshot.md](snapshot.md)）がそろっているとき。このときは資料のページをブラウザで開かず、保存したものを使う。`--refresh` を付けたときは使わない。
-- 版を指定しない URL では、最新の版を知るために、資料のページの HTML を HTTP で1回だけ読み、`iframe#deck` の `src` の版を見る（このときは資料本体を読み込まない）。
+- 版を指定しない URL では、最新の版を知るために、資料のページの HTML を HTTP で1回だけ読み、`iframe#deck` の `src` の版を見る（このときはブラウザを開かず、資料本体を読み込まない）。
 - キャッシュが使えないときは、資料のページをヘッドレスブラウザで1回だけ開き、その同じ回で資料本体の保存と画像化を行う。
 - 同時に複数の資料を取得しない。
 - 作業フォルダに `script.yaml` があるときは `--force` が要る（「作業フォルダに台本があるとき」）。そのため、同じ作業フォルダでキャッシュを使うのは `--force` を付けたときになる。
@@ -47,9 +52,10 @@ banger.page への負荷を抑えるため、取得は1件ずつ行い、取得�
 
 `source/deck.html` から、ストップごとに次を取り出す（ブラウザを使わずに HTML から読む）。
 
-- **元のテキスト**: ストップが見せる `bang-frame`（`frame` 属性の `id` の要素）の中のテキスト。子の `bang-frame` と `bang-notes` の中は含めない。空白は1つにまとめ、ブロックの区切りは改行にする。`overview` のストップでは空にする。
-- **ノート**: ストップの中の `bang-notes` のテキスト。なければ空。
-- 資料が複数の言語を持つ（`bang-root` に `languages` がある）とき、`--lang <言語>` の言語（省略時は `languages` の最初）の要素と、`lang` のない要素だけを使う。`languages` にない言語を `--lang` に指定したときは、`script.yaml` を書かずに終了コード 1、`error.code` が `lang-not-found` で終わり、資料の言語の一覧を `error.message` に書く。`languages` のない資料では `--lang` を使わず、その旨を注意として出す。
+- **元のテキスト**: ストップが見せる `bang-frame`（`frame` 属性の `id` の要素）の中のテキスト。子の `bang-frame` と `bang-notes` の中は含めない。空白は1つにまとめ、ブロック要素（`p`・`div`・`h1`〜`h6`・`li`・`br` など）の区切りは改行1つにし、前後の空白は除く。`overview` のストップでは空にする。
+- **ノート**: ストップの中の `bang-notes` のテキスト（空白と改行の扱いは元のテキストと同じ）。なければ空。
+- 資料が複数の言語を持つ（`bang-root` に `languages` がある）とき、`--lang <言語>` の言語（省略時は `languages` の最初）の要素と、`lang` のない要素だけを使う。`languages` にない言語を `--lang` に指定したときは、`script.yaml` を書かずに終了コード 1、`error.code` が `lang-not-found` で終わり、`error.message` に資料の言語の一覧を `使える言語: ja, en` の形で書く。
+- `languages` のない資料に `--lang` を付けたときは、`--lang` を使わずに続け、標準エラーに `注意: この資料は複数の言語を持たないため --lang は使いません` を出す。`--json` のときはこの文言を `warnings` に入れる。
 
 ### 他人の資料かもしれないときの注意
 
@@ -67,11 +73,11 @@ banger.page の規約では、資料の著作権は作った人に残り、第�
 
 ### 作業フォルダに台本があるとき
 
-作業フォルダにすでに `script.yaml` があるときは、banger.page にアクセスする前に、上書きせずに終了コード 1、`error.code` が `script-exists` で終わる（人やエージェントが書いた台本を消さないため）。`--force` を付けたときだけ書き直す。
+作業フォルダにすでに `script.yaml` があるときは、banger.page にアクセスする前に（ブラウザを探す・開く前、HTTP で読む前に）、上書きせずに終了コード 1、`error.code` が `script-exists` で終わる（人やエージェントが書いた台本を消さないため）。`--force` を付けたときだけ書き直す。
 
 ### `--json` の出力
 
-成功したとき、`{"ok": true, "dir": "<作業フォルダの絶対パス>", "script": "<script.yaml の絶対パス>", "slides": <ストップの数>, "source": {<page.json の中身>}}` を出す。
+成功したとき、`{"ok": true, "dir": "<作業フォルダの絶対パス>", "script": "<script.yaml の絶対パス>", "slides": <ストップの数>, "source": {<page.json の中身>}}` を出す。注意があるときは `warnings` を加える（[cli.md](cli.md)）。
 
 ## 受け入れ条件
 
@@ -94,3 +100,8 @@ banger.page の規約では、資料の著作権は作った人に残り、第�
 - **FETCH-017**: FETCH-010 の場面で `--json` を付けて `--yes` がないとき、終了コード 3、`error.code` が `confirmation-required` になり、`warnings` に `@bob` と `https://banger.page/terms` を含む注意の文言が入る
 - **FETCH-018**: 版 1 で取得した作業フォルダで、版 2 の URL を `--force` 付きで取得したとき、資料のページが開かれ、`page.json` の `version` が `2` になり、スライドの画像が版 2 のものに描き直される。`--lang` を変えたときも同じく描き直される
 - **FETCH-019**: `languages="ja en"` の資料を `--lang fr` で取得したとき、終了コード 1、`error.code` が `lang-not-found` になり、`script.yaml` を作らない
+- **FETCH-020**: `languages` のない資料を `--lang en --json` で取得したとき、終了コード 0 になり、`warnings` に `注意: この資料は複数の言語を持たないため --lang は使いません` が入る
+- **FETCH-021**: `https://banger.page/alice/talk/v/0`・`https://banger.page/alice/talk/v/abc` を渡したとき、どれもページにアクセスせずに終了コード 2、`error.code` が `unsupported-url` になる
+- **FETCH-022**: 最新の版が 2 の資料を版の指定のない `https://banger.page/alice/talk` で取得したとき、`page.json` の `version` が `2`、`url` が `https://banger.page/alice/talk/v/2` になり、版 2 の資料本体が保存される
+- **FETCH-023**: 資料本体が `bang-root` を持たないまま 30 秒たったとき、終了コード 1、`error.code` が `deck-not-found`、`error.message` が `資料本体が読み込まれませんでした（30 秒）` になり、作業フォルダに `source/deck.html` と `script.yaml` を作らない
+- **FETCH-024**: `languages="ja en"` の資料を `--lang fr --json` で取得したとき、`error.message` に `使える言語: ja, en` が含まれる
