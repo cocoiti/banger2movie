@@ -79,6 +79,15 @@ banger.page の規約では、資料の著作権は作った人に残り、第�
 
 成功したとき、`{"ok": true, "dir": "<作業フォルダの絶対パス>", "script": "<script.yaml の絶対パス>", "slides": <ストップの数>, "source": {<page.json の中身>}}` を出す。注意があるときは `warnings` を加える（[cli.md](cli.md)）。
 
+### 実際のページで確かめていない前提
+
+ページの読み方は、実際の banger.page（2026-12-02、`https://banger.page/banger/intro` をブラウザで開いて確認）の DOM に合わせている（題名 `header.deck-head h1`、作者の表示名 `header.deck-head a.author .identity-name strong`、`iframe#deck` の `src` の `/<スラッグ>/v<版>/`、`bang-root[languages]`、`bang-stop` の中の `bang-notes`）。次は確かめておらず、違っていれば取得の失敗（`deck-not-found` など）か、テキストの取り出し漏れとして表に出る。
+
+- 版を指定しない URL の資料のページを HTTP で読んだ HTML（JavaScript を動かす前）に `iframe#deck` があること。
+- 複数の言語を持つ資料が、言語ごとの要素を `lang` 属性で表すこと。
+- `overview` が値のない属性であること（属性があれば `overview` のストップとみなす）。
+- 作者の欄に `.identity-name strong` がないときは、`a.author` のテキスト全体を表示名とする。
+
 ## 受け入れ条件
 
 - **FETCH-001**: `https://example.com/a/b`・`http://banger.page/a/b`・`https://banger.page/a`・`https://banger.page/tags` を渡したとき、どれもページにアクセスせずに終了コード 2、`error.code` が `unsupported-url` になる

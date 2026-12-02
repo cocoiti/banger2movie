@@ -1,0 +1,63 @@
+import { constants } from "node:fs";
+import { access, stat } from "node:fs/promises";
+import { delimiter, join } from "node:path";
+import { CliError, ExitCode } from "../errors.js";
+
+/** ブラウザの場所を指定する環境変数（docs/spec/snapshot.md）。 */
+export const CHROME_PATH_ENV = "CHROME_PATH";
+
+/** `PATH` から探す名前（この順）。 */
+export const CHROME_COMMANDS = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"] as const;
+
+export const MACOS_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+/** 見つからないときに標準エラーに出す入れ方。 */
+export const CHROME_INSTALL_HINTS = [
+  "macOS: Google Chrome を入れてください",
+  "Ubuntu: sudo apt install chromium-browser",
+  "CHROME_PATH で場所を指定できます",
+] as const;
+
+export interface ChromeSearch {
+  env: NodeJS.ProcessEnv;
+  platform: NodeJS.Platform;
+  /** 実行できるファイルか。テストで差し替える。 */
+  isExecutable?: (path: string) => Promise<boolean>;
+}
+
+/**
+ * システムの Chrome か Chromium を探す（docs/spec/snapshot.md の「振る舞い」）。
+ * 見つからなければ終了コード 1、`browser-not-found` の誤りを投げる。
+ */
+export async function findChrome(search: ChromeSearch): Promise<string> {
+  const { env, platform } = search;
+  const isExecutable = search.isExecutable ?? isExecutableFile;
+  const explicit = env[CHROME_PATH_ENV];
+  if (explicit !== undefined && explicit !== "") {
+    if (await isExecutable(explicit)) return explicit;
+    throw browserNotFound(`${CHROME_PATH_ENV} のパスは実行できるファイルではありません: ${explicit}`);
+  }
+  const dirs = (env.PATH ?? "").split(delimiter).filter((dir) => dir !== "");
+  for (const command of CHROME_COMMANDS) {
+    for (const dir of dirs) {
+      const candidate = join(dir, command);
+      if (await isExecutable(candidate)) return candidate;
+    }
+  }
+  if (platform === "darwin" && (await isExecutable(MACOS_CHROME))) return MACOS_CHROME;
+  throw browserNotFound("Chrome か Chromium が見つかりません");
+}
+
+function browserNotFound(reason: string): CliError {
+  return new CliError("browser-not-found", [reason, ...CHROME_INSTALL_HINTS].join("\n"), ExitCode.failure);
+}
+
+async function isExecutableFile(path: string): Promise<boolean> {
+  try {
+    if (!(await stat(path)).isFile()) return false;
+    await access(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}

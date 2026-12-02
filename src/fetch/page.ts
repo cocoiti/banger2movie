@@ -1,0 +1,185 @@
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
+import puppeteer, { type Browser, type Frame } from "puppeteer-core";
+import { CliError, ExitCode } from "../errors.js";
+
+/**
+ * 資料のページを読む（docs/spec/fetch.md）。資料本体は、公開ページをヘッドレスブラウザで開き、
+ * `iframe#deck` に読み込まれた DOM から読む（docs/adr/2026-12-02-fetch-deck-through-public-page.md）。
+ */
+
+/** 資料本体が `bang-root` を持つまで待つ上限。 */
+export const DECK_TIMEOUT_MS = 30_000;
+
+/** ページから読んだ資料の情報。 */
+export interface PageMeta {
+  title: string;
+  author: string;
+  /** `iframe#deck` の `src` から読んだ版。 */
+  version: number;
+}
+
+/** ブラウザで開いた資料のページ。資料の情報を読む段階と、資料本体を読む段階を分ける。 */
+export interface DeckPage {
+  meta: PageMeta;
+  /** 資料本体が `bang-root` を持つまで待ち、`<!doctype html>` を先頭に置いた HTML を返す。 */
+  readDeckHtml(): Promise<string>;
+  close(): Promise<void>;
+}
+
+/**
+ * ページから題名・作者の表示名・資料本体の src を読む式（ブラウザの中で評価する）。
+ * 作者の表示名は PRO などのバッジを除いた `.identity-name strong`、なければ `a.author` のテキスト。
+ */
+const READ_META = `(() => {
+  const head = document.querySelector("header.deck-head");
+  const author = head ? head.querySelector("a.author") : null;
+  const name = author ? author.querySelector(".identity-name strong") || author : null;
+  const h1 = head ? head.querySelector("h1") : null;
+  const iframe = document.querySelector("iframe#deck");
+  return {
+    title: h1 ? h1.textContent || "" : "",
+    author: name ? name.textContent || "" : "",
+    src: iframe ? iframe.getAttribute("src") || "" : "",
+  };
+})()`;
+
+export interface OpenOptions {
+  chromePath: string;
+  /** 開く資料のページの URL（接続先の origin に替えたもの）。 */
+  url: string;
+  timeoutMs?: number;
+}
+
+/**
+ * 資料のページをヘッドレスブラウザで開き、資料の情報を読む。
+ * 404 なら `not-found`、`iframe#deck` がなければ `deck-not-found` の誤りを投げる。
+ */
+export async function openDeckPage(options: OpenOptions): Promise<DeckPage> {
+  const timeoutMs = options.timeoutMs ?? DECK_TIMEOUT_MS;
+  let browser: Browser;
+  try {
+    browser = await puppeteer.launch({
+      executablePath: options.chromePath,
+      headless: true,
+      defaultViewport: { width: 1920, height: 1080 },
+    });
+  } catch (error) {
+    throw new CliError("browser-failed", `ブラウザを起動できませんでした（${options.chromePath}）: ${reason(error)}`);
+  }
+  try {
+    const page = await browser.newPage();
+    // 資料のページを開いてから、資料本体が bang-root を持つまでの上限。
+    const deadline = Date.now() + timeoutMs;
+    let status: number | undefined;
+    try {
+      const response = await page.goto(options.url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+      status = response?.status();
+    } catch (error) {
+      throw fetchFailed(options.url, reason(error));
+    }
+    checkStatus(options.url, status);
+    const iframe = await page.$("iframe#deck");
+    if (iframe === null) throw noIframe(options.url);
+    const raw = (await page.evaluate(READ_META)) as { title: string; author: string; src: string };
+    const meta: PageMeta = {
+      title: squash(raw.title),
+      author: squash(raw.author),
+      version: versionFromDeckSrc(raw.src, options.url),
+    };
+    const frame = await iframe.contentFrame();
+    return {
+      meta,
+      readDeckHtml: () => readDeckHtml(frame, deadline, timeoutMs),
+      close: () => browser.close(),
+    };
+  } catch (error) {
+    await browser.close().catch(() => undefined);
+    throw error;
+  }
+}
+
+async function readDeckHtml(frame: Frame | null, deadline: number, timeoutMs: number): Promise<string> {
+  const timeout = new CliError("deck-not-found", `資料本体が読み込まれませんでした（${Math.round(timeoutMs / 1000)} 秒）`);
+  if (frame === null) throw timeout;
+  try {
+    await frame.waitForSelector("bang-root", { timeout: Math.max(deadline - Date.now(), 1) });
+    await frame.waitForFunction('document.readyState === "complete"', {
+      timeout: Math.max(deadline - Date.now(), 1),
+    });
+  } catch {
+    throw timeout;
+  }
+  const html = (await frame.evaluate("document.documentElement.outerHTML")) as string;
+  return `<!doctype html>\n${html}`;
+}
+
+/**
+ * 版の指定のない資料の URL の最新の版を、資料のページの HTML を HTTP で1回読んで知る（ブラウザは開かない）。
+ */
+export async function resolveLatestVersion(url: string, timeoutMs = DECK_TIMEOUT_MS): Promise<number> {
+  let response: Response;
+  let html: string;
+  try {
+    response = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(timeoutMs) });
+    html = await response.text();
+  } catch (error) {
+    throw fetchFailed(url, reason(error));
+  }
+  checkStatus(url, response.status);
+  const src = deckSrcFromHtml(html);
+  if (src === undefined) throw noIframe(url);
+  return versionFromDeckSrc(src, response.url || url);
+}
+
+/** HTML の `iframe#deck` の `src`。 */
+export function deckSrcFromHtml(html: string): string | undefined {
+  const stack: DefaultTreeAdapterTypes.Node[] = [parse(html)];
+  while (stack.length > 0) {
+    const node = stack.shift() as DefaultTreeAdapterTypes.Node;
+    if ("tagName" in node && node.tagName === "iframe") {
+      const attrs = new Map(node.attrs.map((attr) => [attr.name, attr.value]));
+      if (attrs.get("id") === "deck") return attrs.get("src");
+    }
+    if ("childNodes" in node) stack.push(...node.childNodes);
+  }
+  return undefined;
+}
+
+/** `iframe#deck` の `src`（`https://<資料本体の origin>/<スラッグ>/v<版>/`）から版を読む。 */
+export function versionFromDeckSrc(src: string, base: string): number {
+  let pathname: string;
+  try {
+    pathname = new URL(src, base).pathname;
+  } catch {
+    pathname = "";
+  }
+  const match = /\/v([1-9][0-9]*)\/?$/.exec(pathname);
+  const version = match === null ? NaN : Number(match[1]);
+  if (!Number.isSafeInteger(version)) {
+    throw new CliError("deck-not-found", `資料本体の版が読めません（iframe#deck の src: ${src}）`);
+  }
+  return version;
+}
+
+function checkStatus(url: string, status: number | undefined): void {
+  if (status === 404) throw new CliError("not-found", `資料が見つかりません: ${url}`);
+  if (status !== undefined && (status < 200 || status >= 300)) {
+    throw fetchFailed(url, `HTTP ${status}`);
+  }
+}
+
+function noIframe(url: string): CliError {
+  return new CliError("deck-not-found", `資料のページに資料本体（iframe#deck）がありません: ${url}`, ExitCode.failure);
+}
+
+function fetchFailed(url: string, why: string): CliError {
+  return new CliError("fetch-failed", `資料のページを読めませんでした（${url}）: ${why}`);
+}
+
+function squash(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+function reason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
