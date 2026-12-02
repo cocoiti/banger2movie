@@ -2,7 +2,7 @@
 
 ## 概要
 
-`banger2movie render <target>` は、`script.yaml` だけを読んで（LLM は呼ばない）、スライドごとの音声を作り（[tts.md](tts.md)）、スライドの画像と音声を ffmpeg でつないで動画 `video.mp4` にする。あわせて YouTube の説明欄に使う文章 `description.txt` を書く。人はアップロードの前に、この動画を手元で確かめる（[upload.md](upload.md)）。
+`banger2movie render <target>` は、`script.yaml` だけを読んで、スライドごとの音声を作り（[tts.md](tts.md)）、スライドの画像と音声を ffmpeg でつないで動画 `video.mp4` にする。あわせて YouTube の説明欄に使う文章 `description.txt` を書く。人はアップロードの前に、この動画を手元で確かめる（[upload.md](upload.md)）。
 
 ## 用語
 
@@ -66,7 +66,6 @@
 - **VIDEO-005**: `render` したとき、`description.txt` に `source.title`・`source.url`・`source.author`・`@<source.user>` と `VOICEVOX:ずんだもん` が含まれる
 - **VIDEO-006**: `FFMPEG_PATH` が存在しないパスのとき、模したエンジンへの合成の要求が0回で、終了コード 1、`error.code` が `ffmpeg-not-found` になる
 - **VIDEO-007**: 前の `video.mp4` がある作業フォルダで、ffmpeg が失敗する（`FFMPEG_PATH` を失敗するスクリプトに向ける）とき、終了コード 1 になり、前の `video.mp4` の中身が変わらず、作業フォルダに書きかけのファイルが残らない
-- **VIDEO-008**: `render` は LLM を呼ばない（`ANTHROPIC_BASE_URL` を模したサーバーに向けても、要求が0回である）
 - **VIDEO-009**: `--json` 付きで `render` したとき、出力に `video`・`description`・`duration`・`slides` がある
 - **VIDEO-010**: VIDEO-007 と同じく ffmpeg が失敗するとき、`--json` 付きで `render` すると、`error.code` が `ffmpeg-failed` になり、`error.message` に ffmpeg が標準エラーに出した最後の行が入る
 - **VIDEO-011**: 前の `description.txt` がある作業フォルダで ffmpeg が失敗するとき、`description.txt` の中身が変わらない

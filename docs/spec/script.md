@@ -2,7 +2,7 @@
 
 ## 概要
 
-`script.yaml` は、1つの資料から動画を作るための中間ファイルで、作業フォルダの直下に置く。元の資料の情報、動画と声の設定、スライドごとの画像・元のテキスト・読み上げの台本・間を持つ。`fetch` が下書きを書き、人・エージェント・`generate`（[generate.md](generate.md)）が台本を埋め、`render`（[video.md](video.md)）がこれだけを読んで音声と動画を作る。人が直してから作り直せるよう、手で読み書きしやすい YAML にする。
+`script.yaml` は、1つの資料から動画を作るための中間ファイルで、作業フォルダの直下に置く。元の資料の情報、動画と声の設定、スライドごとの画像・元のテキスト・読み上げの台本・間を持つ。`fetch` が下書きを書き、人かエージェント（[skill.md](skill.md)）が台本を埋め、`render`（[video.md](video.md)）がこれだけを読んで音声と動画を作る。人が直してから作り直せるよう、手で読み書きしやすい YAML にする。
 
 ## 用語
 
@@ -74,7 +74,7 @@ slides:
 
 ### 検証（validate）
 
-`banger2movie validate <target> [--json]` は `<target>`（[cli.md](cli.md) の「対象の指定」）の `script.yaml` を読み、上の決まりで検証する。`generate`・`render` が前提として行う検証も、これと同じ決まりと同じ誤りの形を使う。
+`banger2movie validate <target> [--json]` は `<target>`（[cli.md](cli.md) の「対象の指定」）の `script.yaml` を読み、上の決まりで検証する。`render` が前提として行う検証も、これと同じ決まりと同じ誤りの形を使う。
 
 - 誤りはすべてまとめて報告する。1つの誤りは、項目の場所 `path` と内容 `message` の組にする。`path` はルートからの場所で、連想配列のキーは `.` でつなぎ、配列の番号は 0 から `[ ]` で書く（例 `version`、`voice.speed`、`slides[2].pause`）。ファイル全体に当たる誤りの `path` は `$`。
 - 誤りがあれば終了コード 1、なければ 0。

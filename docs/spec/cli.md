@@ -7,7 +7,7 @@
 ## 用語
 
 - **作業フォルダ**: 1つの資料の成果物を置くフォルダ。`script.yaml`・スライドの画像・音声・動画などが入る。中身は各領域の SPEC に書く。
-- **対象の指定 `<target>`**: `validate`・`generate`・`render`・`upload` が受け取る引数。作業フォルダのパスか、`script.yaml` のパスのどちらでもよい。ディレクトリを渡したときはその中の `script.yaml` を使い、ファイルを渡したときはそのファイルを使う（ファイル名は問わない）。作業フォルダは、使う `script.yaml` のあるフォルダになる。パスが存在しないとき、またはディレクトリの中に `script.yaml` がないときは、終了コード 2、`error.code` が `target-not-found`、`error.message` に渡されたパスを含めて終わる。どのコマンドも同じ決まりで解決する。
+- **対象の指定 `<target>`**: `validate`・`render`・`upload` が受け取る引数。作業フォルダのパスか、`script.yaml` のパスのどちらでもよい。ディレクトリを渡したときはその中の `script.yaml` を使い、ファイルを渡したときはそのファイルを使う（ファイル名は問わない）。作業フォルダは、使う `script.yaml` のあるフォルダになる。パスが存在しないとき、またはディレクトリの中に `script.yaml` がないときは、終了コード 2、`error.code` が `target-not-found`、`error.message` に渡されたパスを含めて終わる。どのコマンドも同じ決まりで解決する。
 - **確認**: 人に `[y/N]` で尋ね、`y` か `yes` のときだけ進めること。
 
 ## 振る舞い
@@ -18,7 +18,6 @@
 |---|---|---|
 | `banger2movie fetch <URL> [--out <dir>] [--lang <言語>] [--refresh] [--force] [--yes] [--json]` | 資料を取得し、画像と `script.yaml` の下書きを作る | [fetch.md](fetch.md)・[snapshot.md](snapshot.md) |
 | `banger2movie validate <target> [--json]` | `script.yaml` を検証する | [script.md](script.md) |
-| `banger2movie generate <target> [--notes <file>] [--overwrite] [--length short\|normal\|long] [--tone <口調>] [--provider anthropic] [--model <id>] [--json]` | LLM で台本を埋める | [generate.md](generate.md) |
 | `banger2movie render <target> [--json]` | 音声と動画を作る | [tts.md](tts.md)・[video.md](video.md) |
 | `banger2movie upload <target> [--privacy private\|unlisted\|public] [--yes] [--json]` | YouTube に上げる | [upload.md](upload.md) |
 | `banger2movie skill install [--project] [--yes] [--json]` | エージェントにスキルを入れる | [skill.md](skill.md) |
@@ -78,7 +77,6 @@
 ## 受け入れ条件
 
 - **CLI-001**: `banger2movie --version` を実行したとき、`package.json` の `version` と同じ文字列を1行出し、終了コード 0 になる
-- **CLI-002**: `banger2movie --help` を実行したとき、「コマンドの一覧」の表の各コマンド名（`fetch`・`validate`・`generate`・`render`・`upload`・`skill`・`config`）を含む使い方を出し、終了コード 0 になる
 - **CLI-003**: 引数なし、または知らないコマンド（例 `banger2movie nope`）を実行したとき、標準エラーに使い方か誤りを出し、終了コード 2 になる
 - **CLI-004**: `validate` に存在しないパスを渡したとき、終了コード 2 になる
 - **CLI-005**: `validate <作業フォルダ>` と `validate <作業フォルダ>/script.yaml` の結果（終了コードと `--json` の出力）が同じになる
@@ -94,3 +92,5 @@
 - **CLI-015**: `validate --json` に存在しないパス、または `script.yaml` のないフォルダを渡したとき、終了コード 2 になり、標準出力が `ok` が `false`、`error.code` が `target-not-found` の JSON 1つだけになる
 - **CLI-016**: `config set voicevoxUrl http://127.0.0.1:50999` のあと `config get voicevoxUrl` を実行したとき、`http://127.0.0.1:50999` を出し、終了コード 0 になる
 - **CLI-017**: `render --json` に存在しないパス、または `script.yaml` のないフォルダを渡したとき、終了コード 2 になり、標準出力が `ok` が `false`、`error.code` が `target-not-found` の JSON 1つだけになる
+- **CLI-018**: `banger2movie --help` を実行したとき、「コマンドの一覧」の表の各コマンド名（`fetch`・`validate`・`render`・`upload`・`skill`・`config`）を含み、`generate` を含まない使い方を出し、終了コード 0 になる
+- **CLI-019**: `banger2movie generate` を実行したとき、知らないコマンドとして標準エラーに誤りを出し、終了コード 2 になる

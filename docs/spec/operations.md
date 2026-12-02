@@ -2,7 +2,7 @@
 
 ## 概要
 
-`banger2movie` は TypeScript で書き、npm のパッケージ `banger2movie`（コマンド名 `banger2movie`）として配る。リポジトリは public で、CI は GitHub がホストする runner（`ubuntu-latest`）で動かす。テストは外のサービス（banger.page、VOICEVOX、LLM の API、YouTube）につながず、手元で模したサーバーを使う。リポジトリと CI には秘密を置かない。
+`banger2movie` は TypeScript で書き、npm のパッケージ `banger2movie`（コマンド名 `banger2movie`）として配る。リポジトリは public で、CI は GitHub がホストする runner（`ubuntu-latest`）で動かす。テストは外のサービス（banger.page、VOICEVOX、YouTube）につながず、手元で模したサーバーを使う。リポジトリと CI には秘密を置かない。
 
 ## 用語
 
@@ -20,7 +20,6 @@
 | `BANGER2MOVIE_BANGER_ORIGIN` | banger.page のページを開くときの接続先（URL の形の判定は `https://banger.page/...` のまま行い、開く先だけをこの origin に替える） | [fetch.md](fetch.md) |
 | `VOICEVOX_URL` | VOICEVOX エンジン | [tts.md](tts.md) |
 | `FFMPEG_PATH` | 動画の組み立てに使う ffmpeg（テストでは失敗するスクリプトに向ける） | [video.md](video.md) |
-| `ANTHROPIC_BASE_URL` | Anthropic の API | [generate.md](generate.md) |
 | `BANGER2MOVIE_YOUTUBE_API_URL`・`BANGER2MOVIE_GOOGLE_OAUTH_URL` | YouTube Data API と Google の OAuth | [upload.md](upload.md) |
 
 テスト用の資料のページは、banger.page のページと同じく、資料本体を別の origin の `iframe#deck` で読み込む形にする。
