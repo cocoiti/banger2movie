@@ -2,7 +2,7 @@
 status: accepted
 domain: cross
 summary: YAML の読み書きには npm の yaml パッケージを使い、書き戻すときは Document の API でコメントと並びを残す
-related: [docs/spec/cli.md, docs/spec/script.md, docs/spec/generate.md, src/config.ts]
+related: [docs/spec/cli.md, docs/spec/script.md, src/config.ts]
 ---
 
 # YAML の読み書きには yaml パッケージを使う
