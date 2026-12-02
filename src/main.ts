@@ -53,10 +53,10 @@ function reportError(error: unknown, io: Io, out: Output, command: Command | und
       ? error
       : new CliError("internal-error", error instanceof Error ? error.message : String(error), ExitCode.failure);
   if (out.json) {
-    out.failure(cliError.code, cliError.message);
-  } else {
+    out.failure(cliError.code, cliError.message, cliError.data);
+  } else if (!cliError.reported) {
     io.stderr(`${cliError.message}\n`);
-    if (cliError.exitCode === ExitCode.usage) {
+    if (cliError instanceof UsageError) {
       io.stderr(`\n${command === undefined ? rootUsage() : commandUsage(command)}`);
     }
   }

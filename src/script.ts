@@ -1,0 +1,408 @@
+import { readFile, stat } from "node:fs/promises";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, type Alias, type Document } from "yaml";
+
+/**
+ * 中間ファイル script.yaml の読み込みと検証（docs/spec/script.md）。
+ * validate のほか、generate・render も前提の検証としてこれを使う。
+ */
+
+/** 1つの誤り。`path` はルートからの場所（例 `slides[2].pause`、ファイル全体は `$`）。 */
+export interface ScriptError {
+  path: string;
+  message: string;
+}
+
+export interface Slide {
+  /** 書かれたままのパス（script.yaml からの相対）。 */
+  image: string;
+  /** `image` を作業フォルダから解決した絶対パス。 */
+  imagePath: string;
+  text: string;
+  notes: string;
+  narration: string;
+  pause: number;
+  skip: boolean;
+}
+
+/** 既定値を埋めた台本。 */
+export interface Script {
+  version: 1;
+  source: {
+    url: string;
+    user: string;
+    slug: string;
+    version: number;
+    title: string;
+    author: string;
+    lang: string;
+  };
+  video: { width: number; height: number; fps: number };
+  voice: { engine: string; speaker: string; style: string; speed: number };
+  slides: Slide[];
+}
+
+export interface ScriptValidation {
+  /** 誤りの一覧。空なら誤りはない。 */
+  errors: ScriptError[];
+  /** 未記入のスライドの番号（1から。`skip: true` のものを除く）。 */
+  missingNarration: number[];
+  /** 既定値を埋めた台本。誤りがあるときは undefined。 */
+  script: Script | undefined;
+}
+
+/** 使える読み上げのエンジン（docs/spec/tts.md の「用語」）。 */
+export const TTS_ENGINES = ["voicevox"] as const;
+
+export const DEFAULTS = {
+  lang: "ja",
+  video: { width: 1920, height: 1080, fps: 30 },
+  voice: { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1.0 },
+  pause: 0.5,
+  skip: false,
+} as const;
+
+const ROOT_KEYS = ["version", "source", "video", "voice", "slides"];
+const SOURCE_KEYS = ["url", "user", "slug", "version", "title", "author", "lang"];
+const VIDEO_KEYS = ["width", "height", "fps"];
+const VOICE_KEYS = ["engine", "speaker", "style", "speed"];
+const SLIDE_KEYS = ["image", "text", "notes", "narration", "pause", "skip"];
+
+const ROOT = "$";
+
+/** script.yaml を読んで検証する。 */
+export async function loadScript(scriptPath: string): Promise<ScriptValidation> {
+  const text = await readFile(scriptPath, "utf8");
+  return validateScript(text, dirname(resolve(scriptPath)));
+}
+
+/**
+ * script.yaml の中身を検証する。誤りはすべてまとめて返す。
+ * @param text script.yaml の中身
+ * @param workDir script.yaml のあるフォルダ（`slides[].image` の解決に使う）
+ */
+export async function validateScript(text: string, workDir: string): Promise<ScriptValidation> {
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(text, { uniqueKeys: false, lineCounter });
+  const syntax = syntaxError(doc, lineCounter);
+  if (syntax !== undefined) return { errors: [syntax], missingNarration: [], script: undefined };
+
+  let data: unknown;
+  try {
+    data = doc.toJS();
+  } catch (error) {
+    // 解決できない別名など、構文の検査では見つからなかった読めなさ。
+    const reason = error instanceof Error ? error.message : String(error);
+    return { errors: [{ path: ROOT, message: `1 行目: ${reason}` }], missingNarration: [], script: undefined };
+  }
+  if (!isPlainObject(data)) {
+    return {
+      errors: [{ path: ROOT, message: "script.yaml の最上位は連想配列にしてください" }],
+      missingNarration: [],
+      script: undefined,
+    };
+  }
+
+  const checker = new Checker();
+  collectDuplicateKeys(doc.contents, "", checker);
+  const script = await checkRoot(data, workDir, checker);
+  return {
+    errors: checker.errors,
+    missingNarration: missingNarration(data),
+    script: checker.errors.length === 0 ? script : undefined,
+  };
+}
+
+/** YAML として読めないときの誤り（最初の1件）。 */
+function syntaxError(doc: Document, lineCounter: LineCounter): ScriptError | undefined {
+  const first = doc.errors[0];
+  if (first !== undefined) {
+    const line = first.linePos?.[0].line ?? lineCounter.linePos(first.pos[0]).line;
+    const reason = (first.message.split("\n")[0] ?? "").replace(/ at line \d+, column \d+:?$/, "");
+    return { path: ROOT, message: `${line} 行目: ${reason}` };
+  }
+  const alias = findUnresolvedAlias(doc, doc.contents);
+  if (alias !== undefined) {
+    const line = alias.range !== undefined && alias.range !== null ? lineCounter.linePos(alias.range[0]).line : 1;
+    return { path: ROOT, message: `${line} 行目: 別名 *${alias.source} の錨（&${alias.source}）がありません` };
+  }
+  return undefined;
+}
+
+function findUnresolvedAlias(doc: Document, node: unknown): Alias | undefined {
+  if (isAlias(node)) return node.resolve(doc) === undefined ? node : undefined;
+  if (isMap(node)) {
+    for (const pair of node.items) {
+      const found = findUnresolvedAlias(doc, pair.key) ?? findUnresolvedAlias(doc, pair.value);
+      if (found !== undefined) return found;
+    }
+  } else if (isSeq(node)) {
+    for (const item of node.items) {
+      const found = findUnresolvedAlias(doc, item);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+/** 同じ連想配列の中で重なるキーを、2つ目以降の場所で誤りにする。 */
+function collectDuplicateKeys(node: unknown, path: string, checker: Checker): void {
+  if (isMap(node)) {
+    const seen = new Set<string>();
+    for (const pair of node.items) {
+      const key = isScalar(pair.key) ? String(pair.key.value) : String(pair.key);
+      const childPath = joinKey(path, key);
+      if (seen.has(key)) checker.add(childPath, "項目が重なっています");
+      seen.add(key);
+      collectDuplicateKeys(pair.value, childPath, checker);
+    }
+  } else if (isSeq(node)) {
+    node.items.forEach((item, index) => collectDuplicateKeys(item, `${path}[${index}]`, checker));
+  }
+}
+
+class Checker {
+  readonly errors: ScriptError[] = [];
+
+  add(path: string, message: string): void {
+    this.errors.push({ path, message });
+  }
+
+  /** 表にない項目を誤りにする。 */
+  unknownKeys(value: Record<string, unknown>, path: string, allowed: readonly string[]): void {
+    for (const key of Object.keys(value)) {
+      if (!allowed.includes(key)) this.add(joinKey(path, key), "知らない項目です");
+    }
+  }
+
+  /** 連想配列の項目を読む。必須でなければ省いたとき undefined。型が違えば誤りにして undefined。 */
+  map(parent: Record<string, unknown>, key: string, path: string, required: boolean): Record<string, unknown> | undefined {
+    const at = joinKey(path, key);
+    if (!Object.hasOwn(parent, key)) {
+      if (required) this.add(at, "必須の項目です");
+      return undefined;
+    }
+    const value = parent[key];
+    if (isPlainObject(value)) return value;
+    this.add(at, `連想配列にしてください（${show(value)}）`);
+    return undefined;
+  }
+
+  string(
+    parent: Record<string, unknown>,
+    key: string,
+    path: string,
+    options: { required?: boolean; nonEmpty?: boolean } = {},
+  ): string | undefined {
+    const at = joinKey(path, key);
+    if (!Object.hasOwn(parent, key)) {
+      if (options.required === true) this.add(at, "必須の項目です");
+      return undefined;
+    }
+    const value = parent[key];
+    if (typeof value !== "string") {
+      this.add(at, `${options.nonEmpty === true ? "空でない" : ""}文字列にしてください（${show(value)}）`);
+      return undefined;
+    }
+    if (options.nonEmpty === true && value.trim() === "") {
+      this.add(at, `空でない文字列にしてください（${show(value)}）`);
+      return undefined;
+    }
+    return value;
+  }
+
+  /**
+   * 数の項目を読む。`range` は範囲の文言（例 `0 以上 10 以下の数`）と判定。
+   */
+  number(
+    parent: Record<string, unknown>,
+    key: string,
+    path: string,
+    range: { label: string; integer?: boolean; test: (value: number) => boolean },
+    required = false,
+  ): number | undefined {
+    const at = joinKey(path, key);
+    if (!Object.hasOwn(parent, key)) {
+      if (required) this.add(at, "必須の項目です");
+      return undefined;
+    }
+    const value = parent[key];
+    if (typeof value !== "number") {
+      this.add(at, `${range.integer === true ? "整数" : "数"}にしてください（${show(value)}）`);
+      return undefined;
+    }
+    if (!Number.isFinite(value) || (range.integer === true && !Number.isInteger(value)) || !range.test(value)) {
+      this.add(at, `${range.label}にしてください（${show(value)}）`);
+      return undefined;
+    }
+    return value;
+  }
+
+  boolean(parent: Record<string, unknown>, key: string, path: string): boolean | undefined {
+    if (!Object.hasOwn(parent, key)) return undefined;
+    const value = parent[key];
+    if (typeof value === "boolean") return value;
+    this.add(joinKey(path, key), `true か false にしてください（${show(value)}）`);
+    return undefined;
+  }
+}
+
+async function checkRoot(data: Record<string, unknown>, workDir: string, c: Checker): Promise<Script> {
+  c.unknownKeys(data, "", ROOT_KEYS);
+
+  if (!Object.hasOwn(data, "version")) c.add("version", "必須の項目です");
+  else if (data.version !== 1) c.add("version", `1 にしてください（${show(data.version)}）`);
+
+  const source = checkSource(c.map(data, "source", "", true), c);
+  const video = checkVideo(c.map(data, "video", "", false), c);
+  const voice = checkVoice(c.map(data, "voice", "", false), c);
+  const slides = await checkSlides(data, workDir, c);
+  return { version: 1, source, video, voice, slides };
+}
+
+function checkSource(source: Record<string, unknown> | undefined, c: Checker): Script["source"] {
+  const s = source ?? {};
+  const path = "source";
+  if (source !== undefined) c.unknownKeys(source, path, SOURCE_KEYS);
+  const required = { required: source !== undefined };
+  return {
+    url: c.string(s, "url", path, required) ?? "",
+    user: c.string(s, "user", path, required) ?? "",
+    slug: c.string(s, "slug", path, required) ?? "",
+    version:
+      c.number(s, "version", path, { label: "1 以上の整数", integer: true, test: (v) => v >= 1 }, source !== undefined) ?? 0,
+    title: c.string(s, "title", path, required) ?? "",
+    author: c.string(s, "author", path, required) ?? "",
+    lang: c.string(s, "lang", path) ?? DEFAULTS.lang,
+  };
+}
+
+function checkVideo(video: Record<string, unknown> | undefined, c: Checker): Script["video"] {
+  const v = video ?? {};
+  const path = "video";
+  if (video !== undefined) c.unknownKeys(video, path, VIDEO_KEYS);
+  const even = { label: "2 以上の偶数の整数", integer: true, test: (n: number) => n >= 2 && n % 2 === 0 };
+  return {
+    width: c.number(v, "width", path, even) ?? DEFAULTS.video.width,
+    height: c.number(v, "height", path, even) ?? DEFAULTS.video.height,
+    fps:
+      c.number(v, "fps", path, { label: "1 以上 60 以下の整数", integer: true, test: (n) => n >= 1 && n <= 60 }) ??
+      DEFAULTS.video.fps,
+  };
+}
+
+function checkVoice(voice: Record<string, unknown> | undefined, c: Checker): Script["voice"] {
+  const v = voice ?? {};
+  const path = "voice";
+  if (voice !== undefined) c.unknownKeys(voice, path, VOICE_KEYS);
+  let engine = c.string(v, "engine", path);
+  if (engine !== undefined && !(TTS_ENGINES as readonly string[]).includes(engine)) {
+    c.add("voice.engine", `使えるエンジン: ${TTS_ENGINES.join(", ")}`);
+    engine = undefined;
+  }
+  return {
+    engine: engine ?? DEFAULTS.voice.engine,
+    speaker: c.string(v, "speaker", path, { nonEmpty: true }) ?? DEFAULTS.voice.speaker,
+    style: c.string(v, "style", path, { nonEmpty: true }) ?? DEFAULTS.voice.style,
+    speed:
+      c.number(v, "speed", path, { label: "0.5 以上 2.0 以下の数", test: (n) => n >= 0.5 && n <= 2 }) ??
+      DEFAULTS.voice.speed,
+  };
+}
+
+async function checkSlides(data: Record<string, unknown>, workDir: string, c: Checker): Promise<Slide[]> {
+  if (!Object.hasOwn(data, "slides")) {
+    c.add("slides", "必須の項目です");
+    return [];
+  }
+  const items = data.slides;
+  if (!Array.isArray(items)) {
+    c.add("slides", `配列にしてください（${show(items)}）`);
+    return [];
+  }
+  if (items.length === 0) {
+    c.add("slides", "1 つ以上のスライドが要ります");
+    return [];
+  }
+  const slides: Slide[] = [];
+  for (const [index, item] of items.entries()) {
+    const path = `slides[${index}]`;
+    if (!isPlainObject(item)) {
+      c.add(path, `連想配列にしてください（${show(item)}）`);
+      continue;
+    }
+    c.unknownKeys(item, path, SLIDE_KEYS);
+    const image = await checkImage(item, path, workDir, c);
+    slides.push({
+      image: image?.image ?? "",
+      imagePath: image?.imagePath ?? "",
+      text: c.string(item, "text", path) ?? "",
+      notes: c.string(item, "notes", path) ?? "",
+      narration: c.string(item, "narration", path, { required: true }) ?? "",
+      pause:
+        c.number(item, "pause", path, { label: "0 以上 10 以下の数", test: (n) => n >= 0 && n <= 10 }) ?? DEFAULTS.pause,
+      skip: c.boolean(item, "skip", path) ?? DEFAULTS.skip,
+    });
+  }
+  if (items.every((item) => isPlainObject(item) && item.skip === true)) {
+    c.add("slides", "動画に入れるスライドがありません（すべて skip: true です）");
+  }
+  return slides;
+}
+
+async function checkImage(
+  slide: Record<string, unknown>,
+  path: string,
+  workDir: string,
+  c: Checker,
+): Promise<{ image: string; imagePath: string } | undefined> {
+  const image = c.string(slide, "image", path, { required: true });
+  if (image === undefined) return undefined;
+  const at = `${path}.image`;
+  const imagePath = resolve(workDir, image);
+  const fromWorkDir = relative(workDir, imagePath);
+  if (isAbsolute(image) || fromWorkDir === ".." || fromWorkDir.startsWith(`..${sep}`) || isAbsolute(fromWorkDir)) {
+    c.add(at, "script.yaml のあるフォルダの中の相対パスにしてください");
+    return undefined;
+  }
+  if (!(await isFile(imagePath))) {
+    c.add(at, `ファイルがありません: ${image}`);
+    return undefined;
+  }
+  return { image, imagePath };
+}
+
+/** 未記入（台本が空文字か空白だけ）で、`skip: true` でないスライドの番号（1から）。 */
+function missingNarration(data: Record<string, unknown>): number[] {
+  if (!Array.isArray(data.slides)) return [];
+  const numbers: number[] = [];
+  data.slides.forEach((slide: unknown, index) => {
+    if (!isPlainObject(slide) || slide.skip === true) return;
+    if (typeof slide.narration === "string" && slide.narration.trim() === "") numbers.push(index + 1);
+  });
+  return numbers;
+}
+
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function joinKey(path: string, key: string): string {
+  return path === "" ? key : `${path}.${key}`;
+}
+
+/** 誤りの文言に入れる、書かれた値の見せ方。 */
+function show(value: unknown): string {
+  if (typeof value === "string") return JSON.stringify(value);
+  if (Array.isArray(value)) return "配列";
+  if (isPlainObject(value)) return "連想配列";
+  return String(value);
+}

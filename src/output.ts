@@ -36,10 +36,10 @@ export class Output {
     this.writeJson({ ok: true, ...data, ...this.warningsField() });
   }
 
-  /** `--json` の失敗の JSON を出す。 */
-  failure(code: string, message: string): void {
+  /** `--json` の失敗の JSON を出す。`data` は `error` のあとに加える。 */
+  failure(code: string, message: string, data: Record<string, unknown> = {}): void {
     if (!this.json) return;
-    this.writeJson({ ok: false, error: { code, message }, ...this.warningsField() });
+    this.writeJson({ ok: false, error: { code, message }, ...data, ...this.warningsField() });
   }
 
   private warningsField(): { warnings?: string[] } {

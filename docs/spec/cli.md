@@ -7,7 +7,7 @@
 ## 用語
 
 - **作業フォルダ**: 1つの資料の成果物を置くフォルダ。`script.yaml`・スライドの画像・音声・動画などが入る。中身は各領域の SPEC に書く。
-- **対象の指定 `<target>`**: `validate`・`generate`・`render`・`upload` が受け取る引数。作業フォルダのパスか、`script.yaml` のパスのどちらでもよい。作業フォルダを渡したときは、その中の `script.yaml` を使う。
+- **対象の指定 `<target>`**: `validate`・`generate`・`render`・`upload` が受け取る引数。作業フォルダのパスか、`script.yaml` のパスのどちらでもよい。ディレクトリを渡したときはその中の `script.yaml` を使い、ファイルを渡したときはそのファイルを使う（ファイル名は問わない）。作業フォルダは、使う `script.yaml` のあるフォルダになる。パスが存在しないとき、またはディレクトリの中に `script.yaml` がないときは、終了コード 2、`error.code` が `target-not-found`、`error.message` に渡されたパスを含めて終わる。どのコマンドも同じ決まりで解決する。
 - **確認**: 人に `[y/N]` で尋ね、`y` か `yes` のときだけ進めること。
 
 ## 振る舞い
@@ -48,6 +48,7 @@
 - `--json` のとき、または標準入力が TTY でないときは確認を尋ねない。確認が必要な場面で `--yes` がなければ、終了コード 3、`error.code` が `confirmation-required` で終わる（`--json` でないときは、その旨を標準エラーに出す）。
 - 確認を省くオプションは、どのコマンドでも `--yes` にそろえる。
 - 使い方の誤り（終了コード 2）のときは、標準エラーに誤りを1行（例 `不明なコマンド: nope`）と使い方を出す。`--json` が付いていれば、標準出力には `{"ok": false, "error": {"code": "usage-error", "message": "<説明>"}}` だけを出す。
+- 対象が見つからないとき（終了コード 2）は、`error.code` が `target-not-found` になる（「用語」の「対象の指定」）。`--json` でないときは、標準エラーに誤りを1行出す。
 - 想定外の失敗は終了コード 1 で、`--json` のときは `error.code` が `internal-error` になる。
 - JSON は末尾に改行を1つ付けて出す。
 
@@ -90,3 +91,4 @@
 - **CLI-012**: `banger2movie nope --json` を実行したとき、標準出力が `ok` が `false`、`error.code` が `usage-error` の JSON 1つだけになり、終了コード 2 になる
 - **CLI-013**: 設定ファイルがない状態で `config get username` を実行したとき、標準出力が空で、終了コード 1 になる
 - **CLI-014**: 確認が必要な場面で、`--json` なしで端末から確認に `n` と答えたとき、終了コード 1 になり、標準エラーに `中止しました` が出る
+- **CLI-015**: `validate --json` に存在しないパス、または `script.yaml` のないフォルダを渡したとき、終了コード 2 になり、標準出力が `ok` が `false`、`error.code` が `target-not-found` の JSON 1つだけになる
