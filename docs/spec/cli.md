@@ -23,7 +23,9 @@
 | `banger2movie upload <target> [--privacy private\|unlisted\|public] [--yes] [--json]` | YouTube に上げる | [upload.md](upload.md) |
 | `banger2movie skill install [--project] [--yes] [--json]` | エージェントにスキルを入れる | [skill.md](skill.md) |
 | `banger2movie skill uninstall [--project] [--json]` | スキルを外す | [skill.md](skill.md) |
-| `banger2movie config get <key>` / `config set <key> <value>` | 設定を読み書きする | この文書の「設定」 |
+| `banger2movie config get <key> [--json]` / `config set <key> <value> [--json]` | 設定を読み書きする | この文書の「設定」 |
+
+まだ本体のないコマンドを実行したときは、終了コード 1、`error.code` が `not-implemented`、メッセージ `<コマンド名> はまだ実装されていません` で終わる。オプションの解釈と `--help` は、本体がなくても上の表のとおりに働く。
 
 ### 作業フォルダの既定
 
@@ -45,18 +47,31 @@
 - `--json` のときも、注意の文言は標準エラーにも出す（[fetch.md](fetch.md) の「他人の資料かもしれないときの注意」は必ず人の目に触れるようにするため）。
 - `--json` のとき、または標準入力が TTY でないときは確認を尋ねない。確認が必要な場面で `--yes` がなければ、終了コード 3、`error.code` が `confirmation-required` で終わる（`--json` でないときは、その旨を標準エラーに出す）。
 - 確認を省くオプションは、どのコマンドでも `--yes` にそろえる。
+- 使い方の誤り（終了コード 2）のときは、標準エラーに誤りを1行（例 `不明なコマンド: nope`）と使い方を出す。`--json` が付いていれば、標準出力には `{"ok": false, "error": {"code": "usage-error", "message": "<説明>"}}` だけを出す。
+- 想定外の失敗は終了コード 1 で、`--json` のときは `error.code` が `internal-error` になる。
+- JSON は末尾に改行を1つ付けて出す。
+
+### 確認
+
+- `--yes` があれば尋ねずに進む。
+- `--json` のとき、または標準入力が TTY でないときは尋ねない。`--yes` がなければ終了コード 3、`error.code` が `confirmation-required` で終わる。`--json` でないときは、標準エラーに `確認が要りますが端末がありません。--yes を付けて実行し直してください` を出す。
+- それ以外は、標準エラーに `<質問> [y/N] ` を出して1行読む。前後の空白を除き、大文字と小文字を区別せずに `y` か `yes` のときだけ進む。
+- それ以外の答え（空行・`n`・入力の終わりを含む）のときは、終了コード 1、`error.code` が `confirmation-declined`、`error.message` が `中止しました` で終わる。`--json` でないときは標準エラーに `中止しました` を出す。各コマンドの SPEC で「確認で `y` 以外なら終了コード 1」と書くのはこの終わり方を指す。
 
 ### 設定
 
-- 設定は `$XDG_CONFIG_HOME/banger2movie/config.yaml`（`XDG_CONFIG_HOME` がなければ `~/.config/banger2movie/config.yaml`）に置く。
-- 今のキーは `username`（使う人自身の banger.page のユーザー名）だけ。知らないキーを `config set` すると終了コード 2 になる。
-- 環境変数 `BANGER2MOVIE_USERNAME` があれば、設定ファイルの `username` より優先する。
-- `config get <key>` は値を1行で出す。値がなければ何も出さず終了コード 1 で終わる。
+- 設定は `$XDG_CONFIG_HOME/banger2movie/config.yaml`（`XDG_CONFIG_HOME` が空かなければ `$HOME/.config/banger2movie/config.yaml`）に置く。YAML の最上位の連想配列にキーと値を書く。
+- 今のキーは `username`（使う人自身の banger.page のユーザー名）だけ。知らないキーを `config set` / `config get` すると終了コード 2、`error.code` が `unknown-config-key` で終わり、設定ファイルは変えない（なければ作らない）。
+- `config set` の値は空でない文字列。空なら終了コード 2、`error.code` が `usage-error`。`config set` はフォルダがなければ作り、一時ファイルに書いてから置き換える。
+- 使う人のユーザー名は、環境変数 `BANGER2MOVIE_USERNAME` が空でなければその値、なければ設定ファイルの `username`、どちらもなければ未設定として扱う。
+- `config get <key>` は設定ファイルの値を1行で出す（環境変数は反映しない）。値がなければ何も出さず終了コード 1 で終わり、`--json` なら `error.code` が `config-not-set`。
+- `--json` の成功の形は、`config get`・`config set` とも `{"ok": true, "key": "username", "value": "<値>"}`。
+- 設定ファイルが YAML として読めない、または最上位が連想配列でないときは、終了コード 1、`error.code` が `config-invalid` で終わる。
 
 ### ヘルプとバージョン
 
-- `--help`（各コマンドにも付く）で使い方を出し、終了コード 0 で終わる。
-- `--version` で `package.json` の版を1行で出し、終了コード 0 で終わる。
+- `--help`（各コマンドにも付く）で使い方を標準出力に出し、終了コード 0 で終わる。
+- `--version` で `package.json` の版を1行で標準出力に出し、終了コード 0 で終わる。
 - 引数なしで実行したときは、使い方を標準エラーに出して終了コード 2 で終わる。
 
 ## 受け入れ条件
@@ -72,3 +87,6 @@
 - **CLI-009**: `config set username alice` のあと `config get username` を実行したとき、`alice` を出し、設定ファイルが `XDG_CONFIG_HOME` の下に作られる
 - **CLI-010**: 設定ファイルの `username` が `alice` で、環境変数 `BANGER2MOVIE_USERNAME=bob` のとき、使う人のユーザー名は `bob` として扱われる（[fetch.md](fetch.md) の注意の判定に使われる）
 - **CLI-011**: `config set nope x` を実行したとき、終了コード 2 になり、設定ファイルは変わらない
+- **CLI-012**: `banger2movie nope --json` を実行したとき、標準出力が `ok` が `false`、`error.code` が `usage-error` の JSON 1つだけになり、終了コード 2 になる
+- **CLI-013**: 設定ファイルがない状態で `config get username` を実行したとき、標準出力が空で、終了コード 1 になる
+- **CLI-014**: 確認が必要な場面で、`--json` なしで端末から確認に `n` と答えたとき、終了コード 1 になり、標準エラーに `中止しました` が出る
