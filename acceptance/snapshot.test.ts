@@ -188,4 +188,20 @@ describe("描けなかったとき", () => {
     },
     BROWSER_TIMEOUT,
   );
+
+  test(
+    "SNAP-010: 前回の作業フォルダがあるとき、描けなくてもその中身は変わらない",
+    async () => {
+      expect((await fetchDeck("https://banger.page/alice/three/v/1")).code).toBe(0);
+      const snapshot = async (): Promise<string[]> => {
+        const names = [...(await readdir(work, { recursive: true }))].sort();
+        return Promise.all(names.map(async (name) => `${name}:${(await stat(join(work, name))).mtimeMs}`));
+      };
+      const before = await snapshot();
+      const result = await fetchDeck("https://banger.page/alice/hang/v/1", ["--force", "--json"], { BANGER2MOVIE_SNAPSHOT_TIMEOUT_MS: "1500" });
+      expect(result.code, result.stderr).toBe(1);
+      expect(await snapshot()).toEqual(before);
+    },
+    BROWSER_TIMEOUT * 2,
+  );
 });
