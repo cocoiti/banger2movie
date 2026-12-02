@@ -10,7 +10,7 @@ import { readDeckTitles } from "./deck-text.js";
 
 /**
  * 手元の資料（docs/spec/fetch.md の「手元の資料」）。資料のフォルダを 127.0.0.1 で配り、
- * ヘッドレスブラウザで入口の HTML を開く（docs/adr/2026-12-02-fetch-local-deck-folder.md）。
+ * ヘッドレスブラウザで入口の HTML を開く（docs/adr/2026-12-02-upload-local-source-url.md）。
  */
 
 /** 手元の資料の入口の既定の名前。 */

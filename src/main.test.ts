@@ -82,15 +82,6 @@ describe("run", () => {
     expect((await exec("--nope")).code).toBe(2);
   });
 
-  test.each([["upload", "work"]])("%s %s は not-implemented で 1", async (name, arg) => {
-    const { code, stdout } = await exec(name, arg, "--json");
-    expect(code).toBe(1);
-    expect(JSON.parse(stdout)).toEqual({
-      ok: false,
-      error: { code: "not-implemented", message: `${name} はまだ実装されていません` },
-    });
-  });
-
   test.each(["fetch", "validate", "render", "upload", "skill", "config"])(
     "%s --help は使い方を出して 0",
     async (name) => {
@@ -107,12 +98,13 @@ describe("run", () => {
   });
 
   test("コマンドの前の --json は、コマンドのあとに -- があっても JSON にする", async () => {
-    const { code, stdout, stderr } = await exec("--json", "upload", "--", "work");
-    expect(code).toBe(1);
+    const missing = join(dir, "missing");
+    const { code, stdout, stderr } = await exec("--json", "upload", "--", missing);
+    expect(code).toBe(2);
     expect(stderr).toBe("");
     expect(JSON.parse(stdout)).toEqual({
       ok: false,
-      error: { code: "not-implemented", message: "upload はまだ実装されていません" },
+      error: { code: "target-not-found", message: `対象が見つかりません: ${missing}` },
     });
   });
 
@@ -145,16 +137,16 @@ describe("run", () => {
   });
 
   test("選べる値のオプションは正しい値なら通る", async () => {
-    const { code, stdout } = await exec("upload", "w", "--privacy", "public", "--json");
-    expect(code).toBe(1);
-    expect(JSON.parse(stdout).error.code).toBe("not-implemented");
+    const { code, stdout } = await exec("upload", join(dir, "w"), "--privacy", "public", "--json");
+    expect(code).toBe(2);
+    expect(JSON.parse(stdout).error.code).toBe("target-not-found");
   });
 
   test("-- のあとの --json は JSON にしない", async () => {
     const { code, stdout, stderr } = await exec("upload", "--", "--json");
-    expect(code).toBe(1);
+    expect(code).toBe(2);
     expect(stdout).toBe("");
-    expect(stderr).toBe("upload はまだ実装されていません\n");
+    expect(stderr).toBe("対象が見つかりません: --json\n");
   });
 });
 

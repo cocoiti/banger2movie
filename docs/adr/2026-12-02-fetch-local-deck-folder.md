@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 2026-12-02-upload-local-source-url
 domain: fetch
 summary: まだ公開していない資料は手元の資料のフォルダとして fetch に渡し、CLI が 127.0.0.1 で配って入口の HTML を直接開き、ビューポートそのものを撮る。CLI は banger.page の認証を持たない
 related: [docs/spec/fetch.md, docs/spec/snapshot.md, docs/spec/skill.md, src/fetch/local.ts, src/fetch/page.ts, src/fetch/snapshot.ts, src/commands/fetch.ts]

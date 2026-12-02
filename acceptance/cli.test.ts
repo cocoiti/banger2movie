@@ -84,25 +84,6 @@ describe("--json の出力", () => {
   });
 });
 
-describe("まだ本体のないコマンド", () => {
-  const stubs = ["upload"];
-  const validArgs: Record<string, string[]> = {
-    upload: ["work"],
-  };
-
-  test("CLI-007: 本体のないコマンドは not-implemented の JSON を出して 1", async () => {
-    for (const name of stubs) {
-      const result = await sandbox.run([name, ...(validArgs[name] ?? []), "--json"]);
-      expect(result.code, name).toBe(1);
-      const json = parseSingleJson(result.stdout);
-      expect(json.ok, name).toBe(false);
-      const error = json.error as { code?: string; message?: string };
-      expect(error.code, name).toBe("not-implemented");
-      expect(error.message, name).toMatch(new RegExp(`${name} はまだ実装されていません$`));
-    }
-  });
-});
-
 describe("設定", () => {
   test("CLI-009: config set username alice のあと config get username で alice を出し、XDG_CONFIG_HOME の下に設定ファイルを作る", async () => {
     const set = await sandbox.run(["config", "set", "username", "alice"]);

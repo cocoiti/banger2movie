@@ -34,6 +34,7 @@
 
 - `video.mp4` と `description.txt` がある。なければ `error.code` は `video-missing`、`error.message` は `render を先に実行してください`。
 - `video.mp4` の更新日時が `script.yaml` より古くない。古ければ `error.code` は `video-outdated`（台本を直したのに動画を作り直していないため）。`error.message` で `render` をやり直すよう促す。
+- `script.yaml` に誤りがない（`validate` と同じ検証。[script.md](script.md)）。誤りがあれば `render` と同じく `error.code` は `invalid-script` で、`--json` のときは `errors` と `missingNarration` を加える。
 - `source.url` が `local:` で始まらない（手元の資料。[fetch.md](fetch.md) の「手元の資料」）。`local:` で始まるときは `error.code` は `source-local`、`error.message` は `資料を banger.page に公開してから、script.yaml の source.url を公開後の URL に直し、render をやり直してください`。直した `script.yaml` は `video.mp4` より新しくなるので、`render` をやり直すまでは `video-outdated` で止まる。`render` をやり直すと `description.txt` に `元の資料: <公開後の URL>` の行が入る（[video.md](video.md) の「説明欄の文章」）。`upload` は `script.yaml`・`description.txt` を書き換えない。
 - クライアントの情報がある。なければ `error.code` は `youtube-client-missing`、`error.message` にクライアントの情報を置く場所（絶対パス）と、作り方は README の使い方にあることを書く。
 
