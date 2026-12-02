@@ -19,6 +19,7 @@ export interface PageInfo {
 export const SOURCE_DIR = "source";
 export const PAGE_JSON = "page.json";
 export const DECK_HTML = "deck.html";
+export const SLIDES_DIR = "slides";
 
 export const DRAFT_COMMENT = " 各スライドの narration（台本）を書いてから、banger2movie render <このフォルダ> を実行してください。";
 
@@ -37,9 +38,14 @@ export function formatPageJson(info: PageInfo): string {
   return `${JSON.stringify(ordered, null, 2)}\n`;
 }
 
+/** スライドの画像のファイル名（`<3桁の番号>.png`）。`index` は0から。 */
+export function slideFileName(index: number): string {
+  return `${String(index + 1).padStart(3, "0")}.png`;
+}
+
 /** スライドの画像のパス（`slides/<3桁の番号>.png`。docs/spec/snapshot.md）。 */
 export function slideImagePath(index: number): string {
-  return `slides/${String(index + 1).padStart(3, "0")}.png`;
+  return `${SLIDES_DIR}/${slideFileName(index)}`;
 }
 
 /** fetch が作る script.yaml の下書き（docs/spec/script.md の「fetch が作る下書き」）。 */

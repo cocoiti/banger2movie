@@ -1,6 +1,7 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import puppeteer, { type Browser, type Frame } from "puppeteer-core";
 import { CliError, ExitCode } from "../errors.js";
+import { drawStops, SLIDE_HEIGHT, SLIDE_WIDTH, type DrawOptions } from "./snapshot.js";
 
 /**
  * 資料のページを読む（docs/spec/fetch.md）。資料本体は、公開ページをヘッドレスブラウザで開き、
@@ -23,6 +24,8 @@ export interface DeckPage {
   meta: PageMeta;
   /** 資料本体が `bang-root` を持つまで待ち、`<!doctype html>` を先頭に置いた HTML を返す。 */
   readDeckHtml(): Promise<string>;
+  /** 読み込んだ資料本体を、ストップごとに PNG に描く（docs/spec/snapshot.md）。`readDeckHtml` のあとに呼ぶ。 */
+  drawStops(options: DrawOptions): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -61,7 +64,7 @@ export async function openDeckPage(options: OpenOptions): Promise<DeckPage> {
     browser = await puppeteer.launch({
       executablePath: options.chromePath,
       headless: true,
-      defaultViewport: { width: 1920, height: 1080 },
+      defaultViewport: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT, deviceScaleFactor: 1 },
     });
   } catch (error) {
     throw new CliError("browser-failed", `ブラウザを起動できませんでした（${options.chromePath}）: ${reason(error)}`);
@@ -90,6 +93,10 @@ export async function openDeckPage(options: OpenOptions): Promise<DeckPage> {
     return {
       meta,
       readDeckHtml: () => readDeckHtml(frame, deadline, timeoutMs),
+      drawStops: async (draw) => {
+        if (frame === null) throw new CliError("snapshot-failed", "資料本体が読み込まれていません");
+        await drawStops(page, frame, draw);
+      },
       close: () => browser.close(),
     };
   } catch (error) {

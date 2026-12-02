@@ -58,6 +58,11 @@ describe("URL を組み立てる", () => {
     expect(pageUrl({ user: "alice", slug: "talk", version: undefined }, {})).toBe("https://banger.page/alice/talk");
   });
 
+  test("言語を渡すと ?lang= を付け、値はクエリの形に符号化する", () => {
+    expect(pageUrl({ user: "alice", slug: "talk", version: 2 }, {}, "en")).toBe("https://banger.page/alice/talk/v/2?lang=en");
+    expect(pageUrl({ user: "alice", slug: "talk", version: 2 }, {}, "a&b=#")).toBe("https://banger.page/alice/talk/v/2?lang=a%26b%3D%23");
+  });
+
   test("BANGER2MOVIE_BANGER_ORIGIN が空なら banger.page、URL でなければ使い方の誤り", () => {
     expect(connectOrigin({ BANGER2MOVIE_BANGER_ORIGIN: "" })).toBe("https://banger.page");
     expect(() => connectOrigin({ BANGER2MOVIE_BANGER_ORIGIN: "nope" })).toThrow(UsageError);
