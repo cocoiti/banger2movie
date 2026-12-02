@@ -21,7 +21,7 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 - **banger.page に上げてあるが公開していない自分の資料**: banger.page の MCP の `get` を `include_html: true` で呼び、入口の HTML と資料のファイルを取る。それを手元のフォルダに書き（入口は `index.html`）、`banger2movie fetch <フォルダ> --url <公開予定の URL> --json` に渡す。資料の一覧は MCP の `list` で見る（公開していない資料・公開を止めた資料が `list` に出るかは確かめていない）。
 - **一度も上げていない資料**: MCP では取れない。`index.html` のあるフォルダをそのまま `banger2movie fetch <フォルダ> --json` に渡す。
 - 使う人のユーザー名が設定されていないと `username-required`（終了コード 2）で止まる。人にユーザー名を聞き、`--user <名前>` を付けて実行し直す。
-- `--url` がないと、`source.url` は `local:<フォルダのパス>` になる。手元の資料から作った動画を YouTube に上げる前に、資料を公開してもらい、公開後の URL を `--url` で入れ直してから `render` し直す（`banger2movie fetch <フォルダ> --url <公開後の URL> --force --json`。中身が同じなら画像は描き直さない）。`--force` は `script.yaml` を下書きで書き直し、書いた `narration` が消える。公開後の URL が分かっていれば、最初の `fetch` から `--url` を付けておく。台本を書いたあとに入れ直すときは、先に人に確かめる。
+- `--url` がないと、`source.url` は `local:<フォルダのパス>` になる。手元の資料から作った動画を YouTube に上げる前に、資料を公開してもらい、`script.yaml` の `source.url` を公開後の URL に直して `render` し直す（`upload` は `local:` のままだと `source-local` で止まり、`--url` は持たない）。公開後の URL が分かっていれば、最初の `fetch` から `--url` を付けておく。
 - 手元の資料では、他人の資料かもしれないときの注意は出ない。
 
 ## 手順
