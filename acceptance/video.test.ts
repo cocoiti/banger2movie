@@ -148,6 +148,20 @@ describe("説明欄の文章", () => {
   });
 });
 
+describe("手元の資料の説明欄", () => {
+  test("VIDEO-019: source.url が local: のとき、description.txt に local:・パス・元の資料: を書かない", async () => {
+    await writeWork(work, threeSlides, SMALL);
+    const path = join(work, "script.yaml");
+    const text = await readFile(path, "utf8");
+    await writeFile(path, text.replace(/^ {2}url: .*$/m, "  url: local:/tmp/decks/talk").replace(/^ {2}version: 2$/m, "  version: 0").replace(/^ {2}author: .*$/m, (m) => `${m}\n  local: true`));
+    const result = await render();
+    expect(result.code, result.stderr).toBe(0);
+    const description = await readFile(join(work, "description.txt"), "utf8");
+    for (const part of ["local:", "/tmp/decks/talk", "元の資料:"]) expect(description).not.toContain(part);
+    for (const part of [SOURCE.title, SOURCE.author, `@${SOURCE.user}`, "VOICEVOX:ずんだもん"]) expect(description).toContain(part);
+  });
+});
+
 describe("ffmpeg が見つからない", () => {
   test("VIDEO-006: FFMPEG_PATH が存在しないパスのとき、合成の要求0回で ffmpeg-not-found の 1 になる", async () => {
     await writeWork(work, threeSlides);
