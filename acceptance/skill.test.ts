@@ -1,4 +1,4 @@
-import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, realpath, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
@@ -82,8 +82,10 @@ describe("skill install", () => {
   test("SKILL-003: 入れ済みでもう一度入れると status が unchanged で、SKILL.md の更新日時が変わらない", async () => {
     await installedSkill();
     const path = join(homeSkillDir(), "SKILL.md");
+    // 実時間で待たず、更新日時を過去に固定してから、変わらないことを確かめる。
+    const past = new Date("2020-01-01T00:00:00Z");
+    await utimes(path, past, past);
     const before = (await stat(path)).mtimeMs;
-    await new Promise((resolve) => setTimeout(resolve, 50));
     const result = await sandbox.run(["skill", "install", "--json"]);
     expect(result.code).toBe(0);
     expect(parseSingleJson(result.stdout)).toEqual({ ok: true, path, status: "unchanged" });
