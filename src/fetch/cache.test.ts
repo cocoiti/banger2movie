@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { commitSlides, hasAllSlides, parsePageInfo, readCachedSource } from "./cache.js";
+import { commitSlides, hasAllSlides, parsePageInfo, readCachedLocalSource, readCachedSource } from "./cache.js";
 import { formatPageJson, type PageInfo } from "./draft.js";
 
 const INFO: PageInfo = {
@@ -52,6 +52,48 @@ describe("parsePageInfo", () => {
     ["lang がない", JSON.stringify({ ...INFO, lang: undefined })],
   ])("%s なら undefined", (_name, text) => {
     expect(parsePageInfo(text)).toBeUndefined();
+  });
+});
+
+const LOCAL: PageInfo = {
+  ...INFO,
+  url: "local:/tmp/decks/talk",
+  version: 0,
+  local: true,
+  contentHash: "a".repeat(64),
+};
+
+describe("parsePageInfo（手元の資料）", () => {
+  test("local と contentHash を読む", () => {
+    expect(parsePageInfo(formatPageJson(LOCAL))).toEqual(LOCAL);
+  });
+
+  test.each([
+    ["local が true でなければ version 0 は読まない", { ...LOCAL, local: false }],
+    ["local が文字列", { ...LOCAL, local: "true" }],
+    ["contentHash がない", { ...LOCAL, contentHash: undefined }],
+    ["version が 0 でない", { ...LOCAL, version: 1 }],
+  ])("%s", (_name, value) => {
+    expect(parsePageInfo(JSON.stringify(value))).toBeUndefined();
+  });
+});
+
+describe("readCachedLocalSource", () => {
+  test("手元の資料で contentHash が同じなら、page.json と deck.html を返す", async () => {
+    await writeSourceFiles(formatPageJson(LOCAL), "<bang-root></bang-root>");
+    expect(await readCachedLocalSource(dir, LOCAL.contentHash as string)).toEqual({ info: LOCAL, deckHtml: "<bang-root></bang-root>" });
+  });
+
+  test("contentHash が違う・資料の URL で取った source/ なら undefined", async () => {
+    await writeSourceFiles(formatPageJson(LOCAL), "<bang-root></bang-root>");
+    expect(await readCachedLocalSource(dir, "b".repeat(64))).toBeUndefined();
+    await writeSourceFiles(formatPageJson(INFO), "<bang-root></bang-root>");
+    expect(await readCachedLocalSource(dir, LOCAL.contentHash as string)).toBeUndefined();
+  });
+
+  test("資料の URL のキャッシュには、手元の資料の source/ を使わない", async () => {
+    await writeSourceFiles(formatPageJson(LOCAL), "<bang-root></bang-root>");
+    expect(await readCachedSource(dir, { user: "alice", slug: "talk", version: 0 })).toBeUndefined();
   });
 });
 
