@@ -28,12 +28,13 @@ describe("ヘルプとバージョン", () => {
     expect(result.stdout).toBe(`${pkg.version}\n`);
   });
 
-  test("CLI-002: --help は全コマンドの名前を含む使い方を出して 0", async () => {
+  test("CLI-018: --help は全コマンドの名前を含み generate を含まない使い方を出して 0", async () => {
     const result = await sandbox.run(["--help"]);
     expect(result.code).toBe(0);
-    for (const name of ["fetch", "validate", "generate", "render", "upload", "skill", "config"]) {
+    for (const name of ["fetch", "validate", "render", "upload", "skill", "config"]) {
       expect(result.stdout).toMatch(new RegExp(`\\b${name}\\b`));
     }
+    expect(result.stdout).not.toContain("generate");
   });
 
   test("CLI-003: 引数なしは標準エラーに使い方を出して 2", async () => {
@@ -46,6 +47,14 @@ describe("ヘルプとバージョン", () => {
     const result = await sandbox.run(["nope"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("nope");
+  });
+});
+
+describe("やめたコマンド", () => {
+  test("CLI-019: generate は知らないコマンドとして標準エラーに誤りを出して 2", async () => {
+    const result = await sandbox.run(["generate"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("不明なコマンド: generate");
   });
 });
 
@@ -76,9 +85,8 @@ describe("--json の出力", () => {
 });
 
 describe("まだ本体のないコマンド", () => {
-  const stubs = ["generate", "upload", "skill"];
+  const stubs = ["upload", "skill"];
   const validArgs: Record<string, string[]> = {
-    generate: ["work"],
     upload: ["work"],
     skill: ["install"],
   };
@@ -92,14 +100,6 @@ describe("まだ本体のないコマンド", () => {
       const error = json.error as { code?: string; message?: string };
       expect(error.code, name).toBe("not-implemented");
       expect(error.message, name).toMatch(new RegExp(`${name} はまだ実装されていません$`));
-    }
-  });
-
-  test("CLI-002: 各コマンドの --help は 0", async () => {
-    for (const name of [...stubs, "validate", "render", "config"]) {
-      const result = await sandbox.run([name, "--help"]);
-      expect(result.code, name).toBe(0);
-      expect(result.stdout, name).toContain(name);
     }
   });
 });

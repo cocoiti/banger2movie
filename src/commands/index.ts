@@ -1,6 +1,5 @@
 import { configCommand } from "./config.js";
 import { fetchCommand } from "./fetch.js";
-import { generateCommand } from "./generate.js";
 import { renderCommand } from "./render.js";
 import { skillCommand } from "./skill.js";
 import type { Command } from "./types.js";
@@ -11,7 +10,6 @@ import { validateCommand } from "./validate.js";
 export const commands: readonly Command[] = [
   fetchCommand,
   validateCommand,
-  generateCommand,
   renderCommand,
   uploadCommand,
   skillCommand,

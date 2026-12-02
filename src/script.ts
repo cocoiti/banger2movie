@@ -4,7 +4,7 @@ import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, type Alias
 
 /**
  * 中間ファイル script.yaml の読み込みと検証（docs/spec/script.md）。
- * validate のほか、generate・render も前提の検証としてこれを使う。
+ * validate のほか、render も前提の検証としてこれを使う。
  */
 
 /** 1つの誤り。`path` はルートからの場所（例 `slides[2].pause`、ファイル全体は `$`）。 */
