@@ -1,52 +1,33 @@
 import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
-import { configPath, readConfig, resolveUsername } from "../config.js";
-import { CliError, ExitCode, UsageError } from "../errors.js";
+import { join, resolve } from "node:path";
+import { CliError } from "../errors.js";
 import { findChrome } from "../fetch/chrome.js";
 import { writeFileAtomic } from "../files.js";
-import { commitSlides, hasAllSlides, readCachedLocalSource, readCachedSource, type CachedSource } from "../fetch/cache.js";
+import { commitSlides, hasAllSlides, readCachedSource } from "../fetch/cache.js";
 import { readDeck, type Deck, type DeckStop } from "../fetch/deck-text.js";
 import {
   formatDraftScript,
-  formatPageJson,
   PAGE_JSON,
   SLIDES_DIR,
   SOURCE_DIR,
   writeSource,
   type PageInfo,
 } from "../fetch/draft.js";
-import {
-  contentHash,
-  isLocalTarget,
-  LOCAL_URL_PREFIX,
-  localSlug,
-  localTitle,
-  resolveLocalDeck,
-  serveDeckFolder,
-} from "../fetch/local.js";
-import { openDeckPage, openLocalDeck, resolveLatestVersion, type LoadedDeck } from "../fetch/page.js";
+import { openDeckPage, resolveLatestVersion } from "../fetch/page.js";
 import { checkStopCount, snapshotTimeoutMs } from "../fetch/snapshot.js";
-import { canonicalUrl, deckUrl, pageUrl, parseDeckUrl } from "../fetch/url.js";
-import type { Io } from "../io.js";
-import type { Output } from "../output.js";
+import { canonicalUrl, pageUrl, parseDeckUrl, type DeckRef } from "../fetch/url.js";
 import { SCRIPT_FILE } from "../target.js";
-import type { Command, CommandContext, OptionValues } from "./types.js";
+import type { Command } from "./types.js";
 
 export const LANG_IGNORED_WARNING = "注意: この資料は複数の言語を持たないため --lang は使いません";
 
 export const fetchCommand: Command = {
   name: "fetch",
   summary: "資料を取得し、画像と script.yaml の下書きを作る",
-  usage: [
-    "fetch <URL> [--out <dir>] [--lang <言語>] [--refresh] [--force] [--yes] [--json]",
-    "fetch <パス> [--url <URL>] [--user <名前>] [--out <dir>] [--lang <言語>] [--refresh] [--force] [--json]",
-  ],
+  usage: ["fetch <URL> [--out <dir>] [--lang <言語>] [--refresh] [--force] [--yes] [--json]"],
   optionHelp: [
-    "<パス>           まだ公開していない手元の資料（index.html のあるフォルダか .html のファイル）",
     "--out <dir>      作業フォルダ（既定 out/<ユーザー名>-<スラッグ>/）",
     "--lang <言語>    複数の言語を持つ資料で使う言語",
-    "--url <URL>      手元の資料の公開予定の URL（source.url に書く。YouTube に上げる前に入れ直す）",
-    "--user <名前>    手元の資料の作者のユーザー名（既定は banger2movie config の username）",
     "--refresh        保存した資料本体と画像を使わずに取り直す",
     "--force          作業フォルダに script.yaml があっても書き直す",
     "--yes            確認を省く",
@@ -54,186 +35,68 @@ export const fetchCommand: Command = {
   options: {
     out: { type: "string" },
     lang: { type: "string" },
-    url: { type: "string" },
-    user: { type: "string" },
     refresh: { type: "boolean" },
     force: { type: "boolean" },
     yes: { type: "boolean" },
   },
   arity: { min: 1, max: 1 },
-  async run(ctx) {
-    const target = ctx.positionals[0] as string;
-    if (isLocalTarget(target)) return fetchLocal(ctx, target);
-    if (ctx.values.url !== undefined || ctx.values.user !== undefined) {
-      throw new UsageError("--url・--user は手元の資料（フォルダのパス）を渡したときだけ使えます");
+  async run({ io, out, values, positionals, json }) {
+    const ref = parseDeckUrl(positionals[0] as string);
+    const workDir = resolve(typeof values.out === "string" ? values.out : join("out", `${ref.user}-${ref.slug}`));
+    const scriptPath = join(workDir, SCRIPT_FILE);
+    const requestedLang = typeof values.lang === "string" ? values.lang : undefined;
+
+    // banger.page にアクセスする前に、人やエージェントが書いた台本を消さないことを確かめる。
+    if (values.force !== true && (await exists(scriptPath))) {
+      throw new CliError("script-exists", `作業フォルダに台本があります: ${scriptPath}（書き直すときは --force を付けてください）`);
     }
-    return fetchPublished(ctx, target);
+
+    let chromePath: string;
+    try {
+      chromePath = await findChrome({ env: io.env, platform: process.platform });
+    } catch (error) {
+      // 入れ方は --json のときも人の目に触れるよう標準エラーに出す。
+      if (json && error instanceof CliError) io.stderr(`${error.message}\n`);
+      throw error;
+    }
+
+    const version = ref.version ?? (await resolveLatestVersion(pageUrl(ref, io.env)));
+    const resolved = { ...ref, version };
+    const warn = (text: string) => out.warn(text);
+
+    const cached = values.refresh === true ? undefined : await usableCache(workDir, resolved, requestedLang);
+    let info: PageInfo;
+    let stops: DeckStop[];
+    if (cached !== undefined) {
+      info = cached.info;
+      stops = cached.deck.stops(cached.deck.languages === undefined ? undefined : info.lang);
+      chooseLang(cached.deck, requestedLang, warn);
+      out.info(`保存した資料本体と画像を使います: ${join(workDir, SOURCE_DIR)}`);
+    } else {
+      ({ info, stops } = await fetchAndDraw(workDir, resolved, requestedLang, chromePath, io.env, (text) => out.info(text), warn));
+      out.info(`資料を保存しました: ${join(workDir, SOURCE_DIR, PAGE_JSON)}`);
+      out.info(`スライドの画像を描きました（${stops.length} 枚）: ${join(workDir, SLIDES_DIR)}`);
+    }
+
+    await writeFileAtomic(scriptPath, formatDraftScript(info, stops));
+    out.info(`script.yaml の下書きを書きました（${stops.length} 枚）: ${scriptPath}`);
+    out.info(`各スライドの narration を書いてから、banger2movie render ${workDir} を実行してください`);
+    return { dir: workDir, script: scriptPath, slides: stops.length, source: info };
   },
 };
 
-type FetchResult = { dir: string; script: string; slides: number; source: PageInfo };
-
-/** 資料の URL を取得する（docs/spec/fetch.md）。 */
-async function fetchPublished({ io, out, values, json }: CommandContext, target: string): Promise<FetchResult> {
-  const ref = parseDeckUrl(target);
-  const workDir = resolveWorkDir(values, ref.user, ref.slug);
-  const requestedLang = stringOption(values.lang);
-  await checkNoScript(workDir, values);
-  const chromePath = await locateChrome(io, json);
-
-  const version = ref.version ?? (await resolveLatestVersion(pageUrl(ref, io.env)));
-  const resolved = { ...ref, version };
-  const warn = (text: string) => out.warn(text);
-
-  const cached = values.refresh === true ? undefined : await usableCache(workDir, await readCachedSource(workDir, resolved), requestedLang);
-  let info: PageInfo;
-  let stops: DeckStop[];
-  if (cached !== undefined) {
-    info = cached.info;
-    stops = cachedStops(cached, requestedLang, warn);
-    out.info(`保存した資料本体と画像を使います: ${join(workDir, SOURCE_DIR)}`);
-  } else {
-    out.info(`資料のページを開いています: ${canonicalUrl(resolved)}`);
-    const page = await openDeckPage({ chromePath, url: pageUrl(resolved, io.env, requestedLang) });
-    // 資料の情報を読んだあと、資料本体を読む前に、他人の資料の注意と確認を差し込む（#7）。
-    ({ info, stops } = await drawAndSave(workDir, page, requestedLang, io.env, (text) => out.info(text), warn, (lang) => ({
-      url: canonicalUrl({ ...resolved, version: page.meta.version }),
-      user: ref.user,
-      slug: ref.slug,
-      version: page.meta.version,
-      title: page.meta.title,
-      lang,
-      author: page.meta.author,
-      fetchedAt: new Date().toISOString(),
-    })));
-  }
-  return writeDraft(out, workDir, info, stops, cached !== undefined);
-}
+type ResolvedRef = DeckRef & { version: number };
 
 /**
- * 手元の資料のフォルダを取得する（docs/spec/fetch.md の「手元の資料」）。banger.page には要求を送らない。
- * 手元の資料は使う人自身の資料なので、他人の資料の注意も確認も出さない。
- */
-async function fetchLocal({ io, out, values, json }: CommandContext, target: string): Promise<FetchResult> {
-  const deck = await resolveLocalDeck(target, process.cwd());
-  const url = typeof values.url === "string" ? deckUrl(parseDeckUrl(values.url)) : `${LOCAL_URL_PREFIX}${deck.dir}`;
-  const user = await localUser(io.env, values.user);
-  const slug = await localSlug(deck.dir);
-  const workDir = resolveWorkDir(values, user, slug);
-  const requestedLang = stringOption(values.lang);
-  await checkNoScript(workDir, values);
-  const chromePath = await locateChrome(io, json);
-  const warn = (text: string) => out.warn(text);
-
-  const hash = await contentHash(deck.dir);
-  const makeInfo = (deckHtml: string, lang: string): PageInfo => ({
-    url,
-    user,
-    slug,
-    version: 0,
-    title: localTitle(deckHtml, basename(deck.dir)),
-    lang,
-    author: user,
-    fetchedAt: new Date().toISOString(),
-    local: true,
-    contentHash: hash,
-  });
-
-  const cached = values.refresh === true ? undefined : await usableCache(workDir, await readCachedLocalSource(workDir, hash), requestedLang);
-  let info: PageInfo;
-  let stops: DeckStop[];
-  if (cached !== undefined) {
-    // 中身が同じなら描き直さず、source の url・user・slug・title・author・fetchedAt を今回のもので書き直す。
-    info = makeInfo(cached.deckHtml, cached.info.lang);
-    stops = cachedStops(cached, requestedLang, warn);
-    await writeFileAtomic(join(workDir, SOURCE_DIR, PAGE_JSON), formatPageJson(info));
-    out.info(`保存した資料本体と画像を使います: ${join(workDir, SOURCE_DIR)}`);
-  } else {
-    // 資料のフォルダを配る HTTP は、取得が成功しても失敗しても、ここを出る前に閉じる。
-    const server = await serveDeckFolder(deck.dir);
-    try {
-      const entryUrl = new URL(`/${encodeURIComponent(deck.entry)}`, server.origin);
-      if (requestedLang !== undefined) entryUrl.searchParams.set("lang", requestedLang);
-      out.info(`手元の資料を開いています: ${join(deck.dir, deck.entry)}`);
-      const page = await openLocalDeck({ chromePath, url: entryUrl.toString() });
-      ({ info, stops } = await drawAndSave(workDir, page, requestedLang, io.env, (text) => out.info(text), warn, makeInfo));
-    } finally {
-      await server.close();
-    }
-  }
-  return writeDraft(out, workDir, info, stops, cached !== undefined);
-}
-
-/** 手元の資料の作者のユーザー名。`--user` か使う人のユーザー名。どちらもなければ `username-required`。 */
-async function localUser(env: NodeJS.ProcessEnv, option: OptionValues[string]): Promise<string> {
-  if (typeof option === "string") {
-    if (option.trim() === "" || /[/\\]/.test(option)) {
-      throw new UsageError(`--user の値が正しくありません: ${JSON.stringify(option)}（banger.page のユーザー名を渡してください）`);
-    }
-    return option;
-  }
-  const username = resolveUsername(env, await readConfig(configPath(env)));
-  if (username !== undefined && username !== "") return username;
-  throw new CliError(
-    "username-required",
-    "手元の資料の作者のユーザー名がありません。--user <名前> か banger2movie config set username <名前> で指定してください",
-    ExitCode.usage,
-  );
-}
-
-function resolveWorkDir(values: OptionValues, user: string, slug: string): string {
-  return resolve(typeof values.out === "string" ? values.out : join("out", `${user}-${slug}`));
-}
-
-function stringOption(value: OptionValues[string]): string | undefined {
-  return typeof value === "string" ? value : undefined;
-}
-
-/** banger.page にアクセスする前に（ブラウザを探す前に）、人やエージェントが書いた台本を消さないことを確かめる。 */
-async function checkNoScript(workDir: string, values: OptionValues): Promise<void> {
-  const scriptPath = join(workDir, SCRIPT_FILE);
-  if (values.force !== true && (await exists(scriptPath))) {
-    throw new CliError("script-exists", `作業フォルダに台本があります: ${scriptPath}（書き直すときは --force を付けてください）`);
-  }
-}
-
-async function locateChrome(io: Io, json: boolean): Promise<string> {
-  try {
-    return await findChrome({ env: io.env, platform: process.platform });
-  } catch (error) {
-    // 入れ方は --json のときも人の目に触れるよう標準エラーに出す。
-    if (json && error instanceof CliError) io.stderr(`${error.message}\n`);
-    throw error;
-  }
-}
-
-async function writeDraft(out: Output, workDir: string, info: PageInfo, stops: DeckStop[], cached: boolean): Promise<FetchResult> {
-  if (!cached) {
-    out.info(`資料を保存しました: ${join(workDir, SOURCE_DIR, PAGE_JSON)}`);
-    out.info(`スライドの画像を描きました（${stops.length} 枚）: ${join(workDir, SLIDES_DIR)}`);
-  }
-  const scriptPath = join(workDir, SCRIPT_FILE);
-  await writeFileAtomic(scriptPath, formatDraftScript(info, stops));
-  out.info(`script.yaml の下書きを書きました（${stops.length} 枚）: ${scriptPath}`);
-  out.info(`各スライドの narration を書いてから、banger2movie render ${workDir} を実行してください`);
-  return { dir: workDir, script: scriptPath, slides: stops.length, source: info };
-}
-
-/** キャッシュの資料本体から、保存したときの言語でストップを読む。`--lang` の注意もここで出す。 */
-function cachedStops(cached: { info: PageInfo; deck: Deck }, requestedLang: string | undefined, warn: (text: string) => void): DeckStop[] {
-  chooseLang(cached.deck, requestedLang, warn);
-  return cached.deck.stops(cached.deck.languages === undefined ? undefined : cached.info.lang);
-}
-
-/**
- * 保存した `source/`（資料が今回と同じもの）が使えるとき（言語が同じで、全ストップの画像がそろっている）、
+ * キャッシュが使えるとき（ユーザー名・スラッグ・版・言語が同じで、`source/deck.html` と全ストップの画像がそろっている）、
  * 保存した資料の情報と資料本体を返す。言語は保存した資料本体から今回の `--lang` で選び直して比べる。
  */
 async function usableCache(
   workDir: string,
-  source: CachedSource | undefined,
+  ref: ResolvedRef,
   requestedLang: string | undefined,
-): Promise<{ info: PageInfo; deck: Deck; deckHtml: string } | undefined> {
+): Promise<{ info: PageInfo; deck: Deck } | undefined> {
+  const source = await readCachedSource(workDir, ref);
   if (source === undefined) return undefined;
   const deck = readDeck(source.deckHtml);
   let lang: string;
@@ -244,32 +107,43 @@ async function usableCache(
   }
   if (lang !== source.info.lang) return undefined;
   if (!(await hasAllSlides(workDir, deck.stops(undefined).length))) return undefined;
-  return { info: source.info, deck, deckHtml: source.deckHtml };
+  return { info: source.info, deck };
 }
 
 /**
- * ブラウザで開いた資料本体を読み、同じ回でストップごとの画像を描く。
+ * 資料のページをヘッドレスブラウザで1回だけ開き、同じ回で資料本体を読んでストップごとの画像を描く。
  * すべて描けてから `source/`・`slides/` を置き換える。途中で失敗したら作業フォルダの前からの中身を変えない。
- * 成功しても失敗しても、ブラウザを閉じる。
  */
-async function drawAndSave(
+async function fetchAndDraw(
   workDir: string,
-  page: LoadedDeck,
+  ref: ResolvedRef,
   requestedLang: string | undefined,
+  chromePath: string,
   env: NodeJS.ProcessEnv,
   info: (text: string) => void,
   warn: (text: string) => void,
-  makeInfo: (deckHtml: string, lang: string) => PageInfo,
 ): Promise<{ info: PageInfo; stops: DeckStop[] }> {
+  info(`資料のページを開いています: ${canonicalUrl(ref)}`);
+  const page = await openDeckPage({ chromePath, url: pageUrl(ref, env, requestedLang) });
   let created: string | undefined;
   let tmpSlides: string | undefined;
   try {
+    // 資料の情報を読んだあと、資料本体を読む前に、他人の資料の注意と確認を差し込む（#7）。
     const deckHtml = await page.readDeckHtml();
     const deck = readDeck(deckHtml);
     const lang = chooseLang(deck, requestedLang, warn);
     const stops = deck.stops(deck.languages === undefined ? undefined : lang);
     checkStopCount(stops.length);
-    const pageInfo = makeInfo(deckHtml, lang);
+    const pageInfo: PageInfo = {
+      url: canonicalUrl({ ...ref, version: page.meta.version }),
+      user: ref.user,
+      slug: ref.slug,
+      version: page.meta.version,
+      title: page.meta.title,
+      lang,
+      author: page.meta.author,
+      fetchedAt: new Date().toISOString(),
+    };
     created = await mkdir(workDir, { recursive: true });
     tmpSlides = await mkdtemp(join(workDir, `.${SLIDES_DIR}-`));
     info(`スライドを画像にしています（${stops.length} 枚）`);

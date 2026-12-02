@@ -41,11 +41,6 @@ export function parseDeckUrl(input: string): DeckRef {
 
 /** 資料の正規の URL `https://banger.page/<ユーザー名>/<スラッグ>/v/<版>`。 */
 export function canonicalUrl(ref: DeckRef & { version: number }): string {
-  return deckUrl(ref);
-}
-
-/** 資料の URL（版の指定がなければ `https://banger.page/<ユーザー名>/<スラッグ>`）。末尾の `/`・クエリ・`#` は付けない。 */
-export function deckUrl(ref: DeckRef): string {
   return `${BANGER_ORIGIN}${deckPath(ref)}`;
 }
 

@@ -6,7 +6,7 @@ import { slideFileName } from "./draft.js";
 
 /**
  * ストップごとに資料本体を 1920x1080 の PNG に描く（docs/spec/snapshot.md）。
- * 資料のページを開いた同じ回に（手元の資料では入口の HTML を開いた同じ回に）、ページの `iframe#deck` を画面いっぱいに広げ、資料本体の
+ * 資料のページを開いた同じ回に、ページの `iframe#deck` を画面いっぱいに広げ、資料本体の
  * `bang-root` の `goto(<ストップ>, "last")` で各ストップの最後の段階へ動かして、画面を撮る
  * （docs/adr/2026-12-02-snapshot-fill-viewport-and-goto-api.md）。
  */
@@ -123,16 +123,20 @@ export interface DrawOptions {
 }
 
 /**
- * 資料本体 `frame` を、ストップごとに `dir/<3桁の番号>.png` に描く。
- * `frame` が資料のページの `iframe#deck` なら、`iframe#deck` を画面いっぱいに広げてから描く。
- * 手元の資料（`frame` がページそのもの）なら、1920x1080 の画面そのものを描く
- * （docs/adr/2026-12-02-fetch-local-deck-folder.md）。
+ * 資料のページ `page` の `iframe#deck`（資料本体 `frame`）を、ストップごとに `dir/<3桁の番号>.png` に描く。
  * 描けないストップがあれば `snapshot-failed` の誤りを投げる。
  */
 export async function drawStops(page: Page, frame: Frame, options: DrawOptions): Promise<void> {
   if (options.count === 0) return;
   await page.setViewport({ width: SLIDE_WIDTH, height: SLIDE_HEIGHT, deviceScaleFactor: 1 });
-  if (frame !== page.mainFrame()) await fillViewportWithDeckFrame(page);
+  await page.addStyleTag({ content: FILL_VIEWPORT_CSS });
+  const rect = (await page.evaluate(`(() => {
+    const r = document.querySelector("iframe#deck").getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  })()`)) as { x: number; y: number; width: number; height: number };
+  if (rect.x !== 0 || rect.y !== 0 || rect.width !== SLIDE_WIDTH || rect.height !== SLIDE_HEIGHT) {
+    throw snapshotFailed(1, `資料本体を ${SLIDE_WIDTH}x${SLIDE_HEIGHT} に広げられませんでした（${rect.width}x${rect.height}）`);
+  }
   for (let index = 0; index < options.count; index++) {
     let result: StopResult;
     try {
@@ -146,17 +150,5 @@ export async function drawStops(page: Page, frame: Frame, options: DrawOptions):
       clip: { x: 0, y: 0, width: SLIDE_WIDTH, height: SLIDE_HEIGHT },
     });
     await writeFile(join(options.dir, slideFileName(index)), png);
-  }
-}
-
-/** 資料のページの `iframe#deck` を画面いっぱいに広げる。(0, 0, 1920, 1080) にならなければ `snapshot-failed`。 */
-async function fillViewportWithDeckFrame(page: Page): Promise<void> {
-  await page.addStyleTag({ content: FILL_VIEWPORT_CSS });
-  const rect = (await page.evaluate(`(() => {
-    const r = document.querySelector("iframe#deck").getBoundingClientRect();
-    return { x: r.x, y: r.y, width: r.width, height: r.height };
-  })()`)) as { x: number; y: number; width: number; height: number };
-  if (rect.x !== 0 || rect.y !== 0 || rect.width !== SLIDE_WIDTH || rect.height !== SLIDE_HEIGHT) {
-    throw snapshotFailed(1, `資料本体を ${SLIDE_WIDTH}x${SLIDE_HEIGHT} に広げられませんでした（${rect.width}x${rect.height}）`);
   }
 }

@@ -10,23 +10,15 @@ version: {{version}}
 
 ## いつ使うか
 
-banger.page の資料の URL か、手元の banger の資料のフォルダから、読み上げ付きの動画を作る依頼、または作った動画を YouTube に上げる依頼のとき。
+banger.page の資料の URL から、読み上げ付きの動画を作る依頼、または作った動画を YouTube に上げる依頼のとき。
 
 ## 資料の取り方
 
 公開している資料は、資料の URL を `banger2movie fetch <banger.page の URL>` に渡して取る。CLI は banger.page の認証を持たない。
 
-まだ公開していない資料は、手元の資料のフォルダ（入口の `index.html` と、それが読む画像などのファイルを持つフォルダ）を `banger2movie fetch <フォルダ>` に渡して取る。このとき CLI は banger.page にアクセスしない。
-
-- **banger.page に上げてあるが公開していない自分の資料**: banger.page の MCP の `get` を `include_html: true` で呼び、入口の HTML と資料のファイルを取る。それを手元のフォルダに書き（入口は `index.html`）、`banger2movie fetch <フォルダ> --url <公開予定の URL> --json` に渡す。資料の一覧は MCP の `list` で見る（公開していない資料・公開を止めた資料が `list` に出るかは確かめていない）。
-- **一度も上げていない資料**: MCP では取れない。`index.html` のあるフォルダをそのまま `banger2movie fetch <フォルダ> --json` に渡す。
-- 使う人のユーザー名が設定されていないと `username-required`（終了コード 2）で止まる。人にユーザー名を聞き、`--user <名前>` を付けて実行し直す。
-- `--url` がないと、`source.url` は `local:<フォルダのパス>` になる。手元の資料から作った動画を YouTube に上げる前に、資料を公開してもらい、公開後の URL を `--url` で入れ直してから `render` し直す（`banger2movie fetch <フォルダ> --url <公開後の URL> --force --json`。中身が同じなら画像は描き直さない）。`--force` は `script.yaml` を下書きで書き直し、書いた `narration` が消える。公開後の URL が分かっていれば、最初の `fetch` から `--url` を付けておく。台本を書いたあとに入れ直すときは、先に人に確かめる。
-- 手元の資料では、他人の資料かもしれないときの注意は出ない。
-
 ## 手順
 
-1. `banger2movie fetch <URL> --json`（手元の資料なら `banger2movie fetch <フォルダ> --json`）で資料を取り、作業フォルダに下書きを作る。成功すると `{"ok": true, "dir": "<作業フォルダ>", "script": "<script.yaml のパス>", "slides": <スライドの数>, "source": {...}}` が出る。作業フォルダの既定は今のディレクトリの下の `out/<ユーザー名>-<スラッグ>/`（`--out <dir>` で変えられる）。作業フォルダにもう `script.yaml` があるときは `script-exists` で止まる。書いた台本を消してよいと人が言ったときだけ `--force` を付ける。
+1. `banger2movie fetch <URL> --json` で資料を取り、作業フォルダに下書きを作る。成功すると `{"ok": true, "dir": "<作業フォルダ>", "script": "<script.yaml のパス>", "slides": <スライドの数>, "source": {...}}` が出る。作業フォルダの既定は今のディレクトリの下の `out/<ユーザー名>-<スラッグ>/`（`--out <dir>` で変えられる）。作業フォルダにもう `script.yaml` があるときは `script-exists` で止まる。書いた台本を消してよいと人が言ったときだけ `--force` を付ける。
 2. `script.yaml` の各スライドの `text`・`notes` と、`image` のスライドの画像（`slides/<番号>.png`）を見て、各スライドの `narration` に台本を書く（下の「台本の書き方」）。`narration` のほかの項目は、人の指示がなければ変えない。
 3. `banger2movie validate <dir> --json` で、誤りと未記入がないことを確かめる。`{"ok": true, "errors": [], "missingNarration": []}` になるまで直す。誤りがあれば終了コード 1 で、`errors` に `{"path": "<項目の場所>", "message": "<内容>"}` が並ぶ。`missingNarration` は台本が未記入のスライドの番号（1 から）。
 4. `banger2movie render <dir> --json` で音声と動画を作る。成功すると `{"ok": true, "video": "<video.mp4 のパス>", "description": "<description.txt のパス>", "duration": <秒>, "slides": <動画に入れたスライドの数>}` が出る。
@@ -48,9 +40,8 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 |---|---|---|---|
 | `version` | 必須 | 整数の `1` | - |
 | `source.url`・`source.user`・`source.slug`・`source.title`・`source.author` | 必須 | 文字列 | - |
-| `source.version` | 必須 | 1以上の整数。`source.local` が `true` のときだけ `0` も可 | - |
+| `source.version` | 必須 | 1以上の整数 | - |
 | `source.lang` | 任意 | 文字列 | `ja` |
-| `source.local` | 任意 | 真偽値（手元の資料なら `true`） | `false` |
 | `video.width`・`video.height` | 任意 | 2以上の偶数の整数 | `1920`・`1080` |
 | `video.fps` | 任意 | 1以上60以下の整数 | `30` |
 | `voice.engine` | 任意 | 使えるエンジンの名前（今は `voicevox` だけ） | `voicevox` |

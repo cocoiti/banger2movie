@@ -21,7 +21,6 @@
 
 ```
 banger2movie fetch <URL>   → 資料を取得し、スライドの画像と script.yaml の下書きを作る
-                             （未公開の資料は手元のフォルダのパスを渡す）
 （エージェントか人が script.yaml の台本を書く）
 banger2movie render <dir>  → 台本から音声と動画（video.mp4）を作る
 （人が動画を確かめる）
@@ -33,7 +32,7 @@ banger2movie upload <dir>  → YouTube に上げる
 | 領域 | 接頭辞 | 扱う内容 |
 |---|---|---|
 | [cli.md](cli.md) | `CLI` | コマンドの共通の決まり（コマンドの一覧、終了コード、`--json`、作業フォルダ、設定、ヘルプとバージョン） |
-| [fetch.md](fetch.md) | `FETCH` | 資料の取得（URL の受け付け、資料本体の取得とキャッシュ、ストップごとのテキスト、他人の資料の注意、手元の資料） |
+| [fetch.md](fetch.md) | `FETCH` | 資料の取得（URL の受け付け、資料本体の取得とキャッシュ、ストップごとのテキスト、他人の資料の注意） |
 | [snapshot.md](snapshot.md) | `SNAP` | スライドの画像化（ストップごとの 1920x1080 の PNG） |
 | [script.md](script.md) | `SCRIPT` | 中間ファイル `script.yaml` の形と検証（`validate`、`fetch` が作る下書き） |
 | [tts.md](tts.md) | `TTS` | 読み上げ（VOICEVOX、エンジンの差し替え、音声のキャッシュ） |

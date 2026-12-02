@@ -25,7 +25,7 @@ function slide(narration: string, skip = false): Slide {
 function script(slides: Slide[], voice: Partial<Voice> = {}): Script {
   return {
     version: 1,
-    source: { url: "", user: "", slug: "", version: 1, title: "", author: "", lang: "ja", local: false },
+    source: { url: "", user: "", slug: "", version: 1, title: "", author: "", lang: "ja" },
     video: { ...DEFAULTS.video },
     voice: { ...DEFAULTS.voice, ...voice },
     slides,

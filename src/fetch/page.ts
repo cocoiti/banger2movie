@@ -1,5 +1,5 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
-import puppeteer, { type Browser, type Frame, type Page } from "puppeteer-core";
+import puppeteer, { type Browser, type Frame } from "puppeteer-core";
 import { CliError, ExitCode } from "../errors.js";
 import { drawStops, SLIDE_HEIGHT, SLIDE_WIDTH, type DrawOptions } from "./snapshot.js";
 
@@ -19,18 +19,14 @@ export interface PageMeta {
   version: number;
 }
 
-/** ブラウザで開いた資料本体。 */
-export interface LoadedDeck {
+/** ブラウザで開いた資料のページ。資料の情報を読む段階と、資料本体を読む段階を分ける。 */
+export interface DeckPage {
+  meta: PageMeta;
   /** 資料本体が `bang-root` を持つまで待ち、`<!doctype html>` を先頭に置いた HTML を返す。 */
   readDeckHtml(): Promise<string>;
   /** 読み込んだ資料本体を、ストップごとに PNG に描く（docs/spec/snapshot.md）。`readDeckHtml` のあとに呼ぶ。 */
   drawStops(options: DrawOptions): Promise<void>;
   close(): Promise<void>;
-}
-
-/** ブラウザで開いた資料のページ。資料の情報を読む段階と、資料本体を読む段階を分ける。 */
-export interface DeckPage extends LoadedDeck {
-  meta: PageMeta;
 }
 
 /**
@@ -52,7 +48,7 @@ const READ_META = `(() => {
 
 export interface OpenOptions {
   chromePath: string;
-  /** 開く URL（接続先の origin に替えた資料のページか、手元の資料の入口の HTML）。 */
+  /** 開く資料のページの URL（接続先の origin に替えたもの）。 */
   url: string;
   timeoutMs?: number;
 }
@@ -63,12 +59,28 @@ export interface OpenOptions {
  */
 export async function openDeckPage(options: OpenOptions): Promise<DeckPage> {
   const timeoutMs = options.timeoutMs ?? DECK_TIMEOUT_MS;
-  const browser = await launch(options.chromePath);
+  let browser: Browser;
+  try {
+    browser = await puppeteer.launch({
+      executablePath: options.chromePath,
+      headless: true,
+      defaultViewport: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT, deviceScaleFactor: 1 },
+    });
+  } catch (error) {
+    throw new CliError("browser-failed", `ブラウザを起動できませんでした（${options.chromePath}）: ${reason(error)}`);
+  }
   try {
     const page = await browser.newPage();
     // 資料のページを開いてから、資料本体が bang-root を持つまでの上限。
     const deadline = Date.now() + timeoutMs;
-    await gotoPage(page, options.url, timeoutMs);
+    let status: number | undefined;
+    try {
+      const response = await page.goto(options.url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+      status = response?.status();
+    } catch (error) {
+      throw fetchFailed(options.url, reason(error));
+    }
+    checkStatus(options.url, status);
     const iframe = await page.$("iframe#deck");
     if (iframe === null) throw noIframe(options.url);
     const raw = (await page.evaluate(READ_META)) as { title: string; author: string; src: string };
@@ -91,53 +103,6 @@ export async function openDeckPage(options: OpenOptions): Promise<DeckPage> {
     await browser.close().catch(() => undefined);
     throw error;
   }
-}
-
-/**
- * 手元の資料の入口の HTML をヘッドレスブラウザで開く（docs/spec/fetch.md の「手元の資料」）。
- * 入口の HTML が資料本体なので、ページそのものから読み、画面そのものを描く。
- */
-export async function openLocalDeck(options: OpenOptions): Promise<LoadedDeck> {
-  const timeoutMs = options.timeoutMs ?? DECK_TIMEOUT_MS;
-  const browser = await launch(options.chromePath);
-  try {
-    const page = await browser.newPage();
-    const deadline = Date.now() + timeoutMs;
-    await gotoPage(page, options.url, timeoutMs);
-    const frame = page.mainFrame();
-    return {
-      readDeckHtml: () => readDeckHtml(frame, deadline, timeoutMs),
-      drawStops: (draw) => drawStops(page, frame, draw),
-      close: () => browser.close(),
-    };
-  } catch (error) {
-    await browser.close().catch(() => undefined);
-    throw error;
-  }
-}
-
-async function launch(chromePath: string): Promise<Browser> {
-  try {
-    return await puppeteer.launch({
-      executablePath: chromePath,
-      headless: true,
-      defaultViewport: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT, deviceScaleFactor: 1 },
-    });
-  } catch (error) {
-    throw new CliError("browser-failed", `ブラウザを起動できませんでした（${chromePath}）: ${reason(error)}`);
-  }
-}
-
-/** ページを開き、404 なら `not-found`、ほかの 2xx でない応答なら `fetch-failed` の誤りを投げる。 */
-async function gotoPage(page: Page, url: string, timeoutMs: number): Promise<void> {
-  let status: number | undefined;
-  try {
-    const response = await page.goto(url, { waitUntil: "domcontentloaded", timeout: timeoutMs });
-    status = response?.status();
-  } catch (error) {
-    throw fetchFailed(url, reason(error));
-  }
-  checkStatus(url, status);
 }
 
 async function readDeckHtml(frame: Frame | null, deadline: number, timeoutMs: number): Promise<string> {

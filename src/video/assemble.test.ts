@@ -27,7 +27,7 @@ function slide(pause: number, skip = false, image = "slides/001.png"): Slide {
 function script(slides: Slide[]): Script {
   return {
     version: 1,
-    source: { url: "", user: "", slug: "", version: 1, title: "", author: "", lang: "ja", local: false },
+    source: { url: "", user: "", slug: "", version: 1, title: "", author: "", lang: "ja" },
     video: { ...DEFAULTS.video },
     voice: { ...DEFAULTS.voice },
     slides,

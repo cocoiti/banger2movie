@@ -24,26 +24,11 @@ export async function readCachedSource(
   workDir: string,
   ref: { user: string; slug: string; version: number },
 ): Promise<CachedSource | undefined> {
-  return readSourceIf(
-    workDir,
-    (info) => info.local !== true && info.user === ref.user && info.slug === ref.slug && info.version === ref.version,
-  );
-}
-
-/**
- * 作業フォルダの `source/` が、中身（`contentHash`）の同じ手元の資料のものなら、その中身を返す
- * （docs/spec/fetch.md の「手元の資料のキャッシュ」）。そうでなければ undefined。
- */
-export async function readCachedLocalSource(workDir: string, contentHash: string): Promise<CachedSource | undefined> {
-  return readSourceIf(workDir, (info) => info.local === true && info.contentHash === contentHash);
-}
-
-async function readSourceIf(workDir: string, accept: (info: PageInfo) => boolean): Promise<CachedSource | undefined> {
   const dir = join(workDir, SOURCE_DIR);
   const json = await readIfExists(join(dir, PAGE_JSON));
   if (json === undefined) return undefined;
   const info = parsePageInfo(json);
-  if (info === undefined || !accept(info)) return undefined;
+  if (info === undefined || info.user !== ref.user || info.slug !== ref.slug || info.version !== ref.version) return undefined;
   const deckHtml = await readIfExists(join(dir, DECK_HTML));
   if (deckHtml === undefined) return undefined;
   return { info, deckHtml };
@@ -61,14 +46,8 @@ export function parsePageInfo(text: string): PageInfo | undefined {
   const value = data as Record<string, unknown>;
   const strings = ["url", "user", "slug", "title", "lang", "author", "fetchedAt"] as const;
   if (strings.some((key) => typeof value[key] !== "string")) return undefined;
-  if (typeof value.version !== "number" || !Number.isSafeInteger(value.version)) return undefined;
-  const local = value.local === true;
-  if (local) {
-    if (value.version !== 0 || typeof value.contentHash !== "string") return undefined;
-  } else if (value.version < 1) {
-    return undefined;
-  }
-  const info: PageInfo = {
+  if (typeof value.version !== "number" || !Number.isSafeInteger(value.version) || value.version < 1) return undefined;
+  return {
     url: value.url as string,
     user: value.user as string,
     slug: value.slug as string,
@@ -78,11 +57,6 @@ export function parsePageInfo(text: string): PageInfo | undefined {
     author: value.author as string,
     fetchedAt: value.fetchedAt as string,
   };
-  if (local) {
-    info.local = true;
-    info.contentHash = value.contentHash as string;
-  }
-  return info;
 }
 
 /** `slides/001.png` からストップの数までの画像がそろっているか。 */

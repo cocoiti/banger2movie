@@ -23,7 +23,6 @@ source:
   title: 資料の題名
   author: Alice                             # 作者の表示名
   lang: ja                                  # 資料の言語（fetch の --lang）
-  # local: true                            # 手元の資料のときだけ（fetch.md の「手元の資料」）
 video:
   width: 1920
   height: 1080
@@ -51,9 +50,8 @@ slides:
 |---|---|---|---|
 | `version` | 必須 | 整数の `1` | - |
 | `source.url`・`source.user`・`source.slug`・`source.title`・`source.author` | 必須 | 文字列 | - |
-| `source.version` | 必須 | 1以上の整数。`source.local` が `true` のときだけ `0` も可 | - |
+| `source.version` | 必須 | 1以上の整数 | - |
 | `source.lang` | 任意 | 文字列 | `ja` |
-| `source.local` | 任意 | 真偽値（手元の資料なら `true`） | `false` |
 | `video.width`・`video.height` | 任意 | 2以上の偶数の整数 | `1920`・`1080` |
 | `video.fps` | 任意 | 1以上60以下の整数 | `30` |
 | `voice.engine` | 任意 | 使えるエンジンの名前（[tts.md](tts.md)） | `voicevox` |
@@ -110,7 +108,7 @@ slides:
 `fetch`（[fetch.md](fetch.md)）は、次の内容の `script.yaml` を書く。
 
 - 先頭に、台本を書いてから `banger2movie render` を実行することを示すコメント `# 各スライドの narration（台本）を書いてから、banger2movie render <このフォルダ> を実行してください。` を置く。
-- `source` は取得した資料の情報。`source.lang` は `source/page.json` の `lang`（[fetch.md](fetch.md) の「資料の情報」）。手元の資料のときは `source.version` が `0` で、`source.local: true` を `source.lang` のあとに書く（[fetch.md](fetch.md) の「手元の資料の情報」）。資料の URL のときは `source.local` を書かない。
+- `source` は取得した資料の情報。`source.lang` は `source/page.json` の `lang`（[fetch.md](fetch.md) の「資料の情報」）。
 - `video` と `voice` は既定の値。
 - `slides` はストップの順に1つずつで、`image` はスライドの画像のパス（`slides/<3桁の番号>.png`。[snapshot.md](snapshot.md)）、`text` と `notes` は取り出したテキスト、`narration` は空文字、`pause` は `0.5`、`skip` は `overview` のストップなら `true`、それ以外は `false`。
 - 複数行の文字列は YAML のブロックの形（`|`）で書く。
@@ -129,4 +127,3 @@ slides:
 - **SCRIPT-010**: 省略できる項目（`video`・`voice`・`pause`・`skip` など）を省いた `script.yaml` を `validate` したとき、誤りにならない
 - **SCRIPT-011**: `slides[0].image` が `../x.png` の `script.yaml` を `--json` 付きで `validate` したとき、終了コード 1 になり、`errors` に `path` が `slides[0].image` の誤りが入る
 - **SCRIPT-012**: `slides[0].pause` が `"a"`（文字列）の `script.yaml` を `--json` 付きで `validate` したとき、終了コード 1 になり、`errors` に `path` が `slides[0].pause` の誤りが入る
-- **SCRIPT-013**: `source.version` が `0` で `source.local` が `true` の `script.yaml` を `validate` したとき、誤りにならない。`source.version` が `0` で `source.local` がない（または `false`）とき、`--json` 付きの `validate` は終了コード 1 になり、`errors` に `path` が `source.version` の誤りが入る

@@ -79,28 +79,6 @@ export function readDeck(html: string): Deck {
   };
 }
 
-/** 資料本体の題名の候補（docs/spec/fetch.md の「手元の資料の情報」の `title`）。空白は1つにまとめる。 */
-export interface DeckTitles {
-  /** `<title>` のテキスト。なければ undefined。 */
-  documentTitle: string | undefined;
-  /** 文書の順で最初の `bang-title` のテキスト。なければ undefined。 */
-  bangTitle: string | undefined;
-}
-
-export function readDeckTitles(html: string): DeckTitles {
-  const document = parse(html);
-  const title = findFirst(document, (element) => element.tagName === "title");
-  const bangTitle = findFirst(document, (element) => element.tagName === "bang-title");
-  const squash = (text: string) => text.replace(/\s+/g, " ").trim();
-  return {
-    documentTitle:
-      title === undefined
-        ? undefined
-        : squash(title.childNodes.map((node) => (node.nodeName === "#text" ? (node as DefaultTreeAdapterTypes.TextNode).value : "")).join("")),
-    bangTitle: bangTitle === undefined ? undefined : squash(textOf([bangTitle], undefined)),
-  };
-}
-
 /**
  * 要素のテキスト。子の `bang-frame` と `bang-notes` の中は含めない（いちばん外の要素そのものは読む）。
  * 空白は1つにまとめ、ブロック要素の区切りは改行1つにし、前後の空白は除く。
