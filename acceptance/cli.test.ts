@@ -76,9 +76,8 @@ describe("--json の出力", () => {
 });
 
 describe("まだ本体のないコマンド", () => {
-  const stubs = ["fetch", "generate", "render", "upload", "skill"];
+  const stubs = ["generate", "render", "upload", "skill"];
   const validArgs: Record<string, string[]> = {
-    fetch: ["https://example.com/deck"],
     generate: ["work"],
     render: ["work"],
     upload: ["work"],

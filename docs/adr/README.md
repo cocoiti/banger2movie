@@ -62,7 +62,7 @@ related: [docs/spec/video.md, src/render.ts]
 |---------|-----------|------|
 | cli | 1 | [index/cli.md](index/cli.md) |
 | cross | 1 | [index/cross.md](index/cross.md) |
-| fetch | 1 | [index/fetch.md](index/fetch.md) |
+| fetch | 3 | [index/fetch.md](index/fetch.md) |
 | operations | 1 | [index/operations.md](index/operations.md) |
 | （置き換え済み・廃止・取り下げ） | 0 | [index/inactive.md](index/inactive.md) |
 <!-- adr-index:end -->

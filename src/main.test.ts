@@ -75,7 +75,6 @@ describe("run", () => {
   });
 
   test.each([
-    ["fetch", "https://banger.page/@a/b"],
     ["generate", "work"],
     ["render", "work"],
     ["upload", "work"],

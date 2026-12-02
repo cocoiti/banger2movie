@@ -22,6 +22,8 @@
     "test": "npm run build && npm run typecheck && npm run test:unit && npm run test:acceptance"
   },
   "dependencies": {
+    "parse5": "^8.1.1",
+    "puppeteer-core": "^24.43.1",
     "yaml": "^2.9.1"
   },
   "devDependencies": {
