@@ -50,7 +50,7 @@
 
 ### 配布
 
-- `package.json` の `bin` で `banger2movie` のコマンドを出す。`npm pack` の中身に、ビルドした JavaScript とスキルの中身（[skill.md](skill.md)）が入る。
+- `package.json` の `bin` で `banger2movie` のコマンドを出す。`npm pack` の中身に、ビルドした JavaScript（入り口は `dist/cli.js`）とスキルの中身の元のファイル `skill/SKILL.md`（[skill.md](skill.md)）が入る（`package.json` の `files` に `dist/` と `skill/`）。
 
 ## 受け入れ条件
 
