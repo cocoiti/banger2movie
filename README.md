@@ -16,7 +16,7 @@ You never need an LLM API key: the agent writes the narration itself.
 
 ### Requirements
 
-- Node.js 20 or later
+- Node.js 22.12 or later
 - Google Chrome or Chromium (to draw the slides; set `CHROME_PATH` if it is not found)
 - ffmpeg (`brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Ubuntu)
 - a VOICEVOX engine running on your machine (see [Text-to-speech](#text-to-speech-voicevox))
@@ -172,7 +172,7 @@ The fields and their rules are in the table in [skill/SKILL.md](skill/SKILL.md).
 
 ## Development
 
-Requires Node.js 20 or later.
+Requires Node.js 22.12 or later.
 
 ```sh
 npm ci

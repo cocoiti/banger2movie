@@ -31,7 +31,8 @@
 - 手順: リポジトリを取り出す → Node.js を用意する（npm のキャッシュを使う）→ ffmpeg を `apt-get` で入れる → Chrome と ffmpeg の版を出して使えることを確かめる（Chrome が runner にないときは用意する手順を足す）→ 依存を入れる（`npm ci`）→ `npm test`。
 - `npm test` は、ビルド（`tsc` で `dist/` に出す）→ 型の検査 → 単体テスト（`src/` の各ファイルの隣の `*.test.ts`）→ 受け入れテスト（`acceptance/`）の順に流し、どれかが失敗すれば失敗する。
 - 受け入れテストは、ビルドした CLI の入り口を Node.js の子プロセスで実行して確かめる。子プロセスの環境変数はテストが毎回決めた最小のものにし、`HOME` と `XDG_CONFIG_HOME` は一時フォルダにし、`BANGER2MOVIE_USERNAME` は渡さない（開発者の設定に左右されないため）。
-- Node.js の版は `package.json` の `engines`（`>=20`）とそろえ、CI は Node.js 20 で動かす。
+- 動かす Node.js の最低版は 22.12 とし、`package.json` の `engines.node` を `>=22.12.0` にする。CI は Node.js 22 と 24 の行列（`strategy.matrix`）で同じ手順を流し、行列のどの版も 22 以上にする。
+- `@types/node` は最低版のメジャー（22 系）に合わせ、最低版にない API を型の上で使えないようにする。`.github/dependabot.yml` の npm の設定で、`@types/node` のメジャーの更新を無視する（`ignore` に `version-update:semver-major`）。最低版を上げるときに、`engines` と一緒に人が上げる。
 - ワークフローは `secrets` を参照しない。テストは API のキーなしで通る。
 - 受け入れテストは実際の Google・YouTube に接続しない。upload の受け入れテストの子プロセスには、`BANGER2MOVIE_YOUTUBE_API_URL` と `BANGER2MOVIE_GOOGLE_OAUTH_URL` を必ず模したサーバー（または接続できない先）に向けて渡し、認可の流れに入るテストには `BANGER2MOVIE_NO_BROWSER=1` を渡す。
 
@@ -64,3 +65,5 @@
 - **OPS-006**: `.gitignore` が `.env` を外し、`.env.example` を外さない
 - **OPS-007**: 今の `acceptance/` の受け入れテストの名前の一覧を名前を確かめる関数に渡したとき、誤りが0件である
 - **OPS-008**: `BANGER2MOVIE_NO_BROWSER=1` を付け、トークンがない状態で端末から `upload --yes` を実行したとき、ブラウザを開くコマンド（テストでは `PATH` の先頭に置いた、呼ばれたことを記録する `open`・`xdg-open`）が呼ばれず、標準エラーに認可の URL が出る
+- **OPS-009**: `package.json` の `engines.node` が `>=22.12.0` で、`.github/workflows/` のテストのワークフローが `npm test` を流す Node.js の版（`node-version` と行列の値）がすべて 22 以上で、22 を含む
+- **OPS-010**: `package.json` の `devDependencies` の `@types/node` のメジャーが `engines.node` の最低版のメジャー（22）と同じで、`.github/dependabot.yml` の npm の設定が `@types/node` の `version-update:semver-major` を無視する
