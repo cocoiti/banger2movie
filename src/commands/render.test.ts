@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -6,23 +6,31 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { Io } from "../io.js";
 import { run } from "../main.js";
 import { startFakeVoicevox, synthesisCount, type FakeVoicevox } from "../tts/test-voicevox.js";
+import { writeFakeFfmpeg, writesLastArg } from "../video/test-ffmpeg.js";
 
 let dir: string;
+let bin: string;
+let ffmpeg: string;
 let fake: FakeVoicevox;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "banger2movie-render-"));
+  bin = await mkdtemp(join(tmpdir(), "banger2movie-render-bin-"));
   await mkdir(join(dir, "slides"));
   await writeFile(join(dir, "slides", "001.png"), "png");
+  // 本物の ffmpeg は受け入れテストで使う。ここでは出力のファイルを書くだけの模したものを使う。
+  ffmpeg = await writeFakeFfmpeg(bin, writesLastArg());
   fake = await startFakeVoicevox();
 });
 
 afterEach(async () => {
   await fake.close();
   await rm(dir, { recursive: true, force: true });
+  await rm(bin, { recursive: true, force: true });
 });
 
-async function exec(argv: string[], env: Record<string, string> = { VOICEVOX_URL: fake.url }) {
+async function exec(argv: string[], vars: Record<string, string> = { VOICEVOX_URL: fake.url }) {
+  const env = { FFMPEG_PATH: ffmpeg, ...vars };
   let stdout = "";
   let stderr = "";
   const io: Io = {
@@ -63,17 +71,46 @@ const TWO_SLIDES = `  - image: slides/001.png
 `;
 
 describe("render", () => {
-  test("音声を作り、--json に各スライドの音声を返す", async () => {
+  test("音声と動画と説明欄の文章を作り、--json に動画・説明欄の文章のパスと長さとスライドの数を返す", async () => {
     await writeScript(TWO_SLIDES);
     const { code, stdout } = await exec(["render", dir, "--json"]);
     expect(code).toBe(0);
-    const json = JSON.parse(stdout);
-    expect(json.ok).toBe(true);
-    expect(json.audio).toEqual([
-      { slide: 1, path: join(dir, "audio", "001.wav"), duration: 0.5, cached: false },
-      { slide: 2, path: join(dir, "audio", "002.wav"), duration: 0.5, cached: false },
-    ]);
+    expect(JSON.parse(stdout)).toEqual({
+      ok: true,
+      video: join(dir, "video.mp4"),
+      description: join(dir, "description.txt"),
+      duration: 2,
+      slides: 2,
+    });
     expect(synthesisCount(fake)).toBe(2);
+    expect(await readFile(join(dir, "video.mp4"), "utf8")).toBe("video");
+  });
+
+  test("--json なしで成功したら、動画のパスと長さと確かめる案内を標準エラーに出す", async () => {
+    await writeScript(TWO_SLIDES);
+    const { code, stdout, stderr } = await exec(["render", dir]);
+    expect(code).toBe(0);
+    expect(stdout).toBe("");
+    expect(stderr).toContain(`動画を作りました: ${join(dir, "video.mp4")}（2.0 秒）`);
+    expect(stderr).toContain(`説明欄の文章: ${join(dir, "description.txt")}`);
+    expect(stderr.endsWith("動画を確かめてから upload してください\n")).toBe(true);
+  });
+
+  test("ffmpeg が見つからないときは音声を作らずに ffmpeg-not-found で終える", async () => {
+    await writeScript(TWO_SLIDES);
+    const { code, stdout } = await exec(["render", dir, "--json"], { VOICEVOX_URL: fake.url, FFMPEG_PATH: "", PATH: "" });
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).error.code).toBe("ffmpeg-not-found");
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  test("動画の組み立てに失敗したら ffmpeg-failed で、説明欄の文章を書かない", async () => {
+    await writeScript(TWO_SLIDES);
+    ffmpeg = await writeFakeFfmpeg(bin, "echo 'Invalid data found' >&2\nexit 1\n");
+    const { code, stdout } = await exec(["render", dir, "--json"]);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).error).toEqual({ code: "ffmpeg-failed", message: "ffmpeg が失敗しました（終了コード 1）:\nInvalid data found" });
+    expect((await readdir(dir)).sort()).toEqual(["audio", "script.yaml", "slides"]);
   });
 
   test("--json なしでは進み具合を標準エラーに出す", async () => {

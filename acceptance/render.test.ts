@@ -1,13 +1,16 @@
-import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { parseSingleJson, Sandbox } from "./helpers/cli.js";
+import { deadUrl, makeWav, startEngine as startFakeEngine, type FakeEngine, type FakeOptions } from "./helpers/voicevox.js";
+import { writeWork, type SlideSpec } from "./helpers/work.js";
+
+// render は子プロセスで ffmpeg まで動かすので、1つのテストで何度か render すると既定の 5 秒を超えうる。
+vi.setConfig({ testTimeout: 30_000 });
 
 let sandbox: Sandbox;
 let work: string;
-const servers: Server[] = [];
+const engines: FakeEngine[] = [];
 
 beforeEach(async () => {
   sandbox = await Sandbox.create();
@@ -16,143 +19,26 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await Promise.all(servers.splice(0).map((server) => new Promise((resolve) => server.close(resolve))));
+  await Promise.all(engines.splice(0).map((engine) => engine.close()));
   await sandbox.dispose();
 });
 
-interface Recorded {
-  method: string;
-  path: string;
-  query: URLSearchParams;
-  body: string;
-}
-
-interface FakeOptions {
-  synthesisStatus?: number;
-  synthesisBody?: Buffer;
-  wav?: Buffer;
-}
-
-interface FakeEngine {
-  url: string;
-  requests: Recorded[];
-  options: FakeOptions;
-  count(path: string): number;
-}
-
-const speakers = [
-  { name: "四国めたん", styles: [{ name: "ノーマル", id: 2 }] },
-  {
-    name: "ずんだもん",
-    styles: [
-      { name: "ノーマル", id: 3 },
-      { name: "あまあま", id: 1 },
-    ],
-  },
-];
-
-function makeWav(seconds: number, sampleRate = 24000): Buffer {
-  const dataSize = Math.round(seconds * sampleRate) * 2;
-  const header = Buffer.alloc(44);
-  header.write("RIFF", 0);
-  header.writeUInt32LE(36 + dataSize, 4);
-  header.write("WAVE", 8);
-  header.write("fmt ", 12);
-  header.writeUInt32LE(16, 16);
-  header.writeUInt16LE(1, 20);
-  header.writeUInt16LE(1, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(sampleRate * 2, 28);
-  header.writeUInt16LE(2, 32);
-  header.writeUInt16LE(16, 34);
-  header.write("data", 36);
-  header.writeUInt32LE(dataSize, 40);
-  return Buffer.concat([header, Buffer.alloc(dataSize)]);
-}
-
-async function readBody(req: IncomingMessage): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
-}
-
 async function startEngine(options: FakeOptions = {}): Promise<FakeEngine> {
-  const requests: Recorded[] = [];
-  const engine: FakeEngine = {
-    url: "",
-    requests,
-    options,
-    count: (path) => requests.filter((r) => r.path === path).length,
-  };
-  const server = createServer((req, res) => {
-    void (async () => {
-      const url = new URL(req.url ?? "/", "http://localhost");
-      const body = await readBody(req);
-      requests.push({ method: req.method ?? "", path: url.pathname, query: url.searchParams, body });
-      if (url.pathname === "/speakers") {
-        res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify(speakers));
-      } else if (url.pathname === "/audio_query") {
-        res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify({ speedScale: 1, accent_phrases: [] }));
-      } else if (url.pathname === "/synthesis") {
-        const status = engine.options.synthesisStatus ?? 200;
-        res.statusCode = status;
-        res.setHeader("content-type", status === 200 ? "audio/wav" : "text/plain");
-        res.end(status === 200 ? (engine.options.synthesisBody ?? engine.options.wav ?? makeWav(1)) : "error");
-      } else {
-        res.statusCode = 404;
-        res.end();
-      }
-    })();
-  });
-  servers.push(server);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  engine.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const engine = await startFakeEngine(options);
+  engines.push(engine);
   return engine;
 }
 
-/** つながらない先（いったん開いて閉じたポート）。 */
-async function deadUrl(): Promise<string> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as AddressInfo).port;
-  await new Promise((resolve) => server.close(resolve));
-  return `http://127.0.0.1:${port}`;
-}
-
-const header = `version: 1
-source:
-  url: https://banger.page/alice/talk/v/2
-  user: alice
-  slug: talk
-  version: 2
-  title: 題名
-  author: Alice
-`;
-
-interface SlideSpec {
-  narration: string;
-  skip?: boolean;
-}
-
-async function writeScript(slides: SlideSpec[], voice = ""): Promise<void> {
-  const body = slides
-    .map((s, i) => {
-      const name = `slides/${String(i + 1).padStart(3, "0")}.png`;
-      return `  - image: ${name}\n    narration: ${JSON.stringify(s.narration)}\n${s.skip ? "    skip: true\n" : ""}`;
-    })
-    .join("");
-  for (let i = 0; i < slides.length; i++) {
-    await writeFile(join(work, "slides", `${String(i + 1).padStart(3, "0")}.png`), "png");
-  }
-  await writeFile(join(work, "script.yaml"), `${header}${voice}slides:\n${body}`);
+/** 動画の組み立てを速く済ませるため、動画は小さくする。 */
+function writeScript(slides: SlideSpec[], voice = ""): Promise<void> {
+  return writeWork(work, slides, `video:\n  width: 320\n  height: 180\n${voice}`);
 }
 
 const twoSlides: SlideSpec[] = [{ narration: "一枚目の台本" }, { narration: "二枚目の台本" }];
 
+/** 動画の組み立てには PATH の ffmpeg を使う。 */
 function render(engineUrl: string, extra: string[] = [], env: Record<string, string> = {}) {
-  return sandbox.run(["render", work, ...extra], { env: { VOICEVOX_URL: engineUrl, ...env } });
+  return sandbox.run(["render", work, ...extra], { env: { PATH: process.env.PATH ?? "", VOICEVOX_URL: engineUrl, ...env } });
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -287,6 +173,16 @@ describe("話者と接続", () => {
     const lines = result.stderr.split("\n");
     expect(lines).toContain("ずんだもん（ノーマル、あまあま）");
     expect(lines).toContain("四国めたん（ノーマル）");
+  });
+
+  test("TTS-010: 一度 render した作業フォルダで、VOICEVOX_URL をつながらない先にして render すると 0 で動画ができる", async () => {
+    const engine = await startEngine();
+    await writeScript(twoSlides);
+    expect((await render(engine.url)).code).toBe(0);
+    await rm(join(work, "video.mp4"));
+    const result = await render(await deadUrl());
+    expect(result.code).toBe(0);
+    expect((await stat(join(work, "video.mp4"))).size).toBeGreaterThan(0);
   });
 
   test("TTS-007: つながらない先は tts-unavailable で 1", async () => {

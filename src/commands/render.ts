@@ -1,10 +1,13 @@
-import { relative } from "node:path";
+import { join, relative } from "node:path";
 import { CliError, ExitCode } from "../errors.js";
-import type { Io } from "../io.js";
+import { writeFileAtomic } from "../files.js";
 import { loadScript } from "../script.js";
 import { resolveTarget } from "../target.js";
 import { buildAudio, type SlideAudio } from "../tts/audio.js";
-import { formatSpeakers, openEngine, SpeakerNotFoundError, type TtsEngine, type Voice } from "../tts/engine.js";
+import { formatSpeakers, openEngine, SpeakerNotFoundError, type TtsEngine } from "../tts/engine.js";
+import { buildVideo, roundDuration, videoSlides } from "../video/assemble.js";
+import { DESCRIPTION_FILE, descriptionText } from "../video/description.js";
+import { FFMPEG_PATH_ENV, resolveFfmpeg } from "../video/ffmpeg.js";
 import type { Command } from "./types.js";
 import { assertNoScriptErrors, missingNarrationMessage } from "./validate.js";
 
@@ -15,6 +18,7 @@ export const renderCommand: Command = {
   optionHelp: [
     "<target>  作業フォルダか script.yaml のパス",
     "VOICEVOX の接続先は環境変数 VOICEVOX_URL、なければ設定の voicevoxUrl（既定 http://127.0.0.1:50021）",
+    `ffmpeg は環境変数 ${FFMPEG_PATH_ENV}、なければ PATH の ffmpeg を使う`,
   ],
   options: {},
   arity: { min: 1, max: 1 },
@@ -24,13 +28,17 @@ export const renderCommand: Command = {
     if (missingNarration.length > 0) {
       throw new CliError("narration-missing", missingNarrationMessage(missingNarration), ExitCode.failure);
     }
+    const ffmpeg = await resolveFfmpeg(io.env);
 
+    // エンジンは開くだけではつながない。合成とクレジットで同じものを使う。
+    let engine: Promise<TtsEngine> | undefined;
+    const getEngine = () => (engine ??= openEngine(script.voice, io.env));
     let audio: SlideAudio[];
     try {
       audio = await buildAudio({
         workDir,
         script,
-        openEngine: () => openEngine(script.voice, io.env),
+        openEngine: getEngine,
         onSlide: (slide) => {
           const path = relative(workDir, slide.wav);
           out.info(slide.cached ? `作ってある音声を使います: ${path}` : `音声を作りました: ${path}（${slide.duration} 秒）`);
@@ -44,10 +52,19 @@ export const renderCommand: Command = {
       }
       throw error;
     }
-    // 動画の組み立て（docs/spec/video.md）はまだない。音声だけを作って終える。
-    out.info("動画の組み立てはまだ実装されていません（音声だけを作りました）");
-    return {
-      audio: audio.map((slide) => ({ slide: slide.slide, path: slide.wav, duration: slide.duration, cached: slide.cached })),
-    };
+    const credit = (await getEngine()).credit(script.voice);
+
+    const slides = videoSlides(script, audio);
+    out.info("動画を組み立てています");
+    const video = await buildVideo({ ffmpeg, workDir, video: script.video, slides });
+    // 動画を置き換えたあとに書く。組み立てに失敗したときは前の description.txt に触らない。
+    const description = join(workDir, DESCRIPTION_FILE);
+    await writeFileAtomic(description, descriptionText(script.source, credit));
+
+    const duration = roundDuration(slides);
+    out.info(`動画を作りました: ${video}（${duration.toFixed(1)} 秒）`);
+    out.info(`説明欄の文章: ${description}`);
+    out.info("動画を確かめてから upload してください");
+    return { video, description, duration, slides: slides.length };
   },
 };

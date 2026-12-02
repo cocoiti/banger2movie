@@ -19,6 +19,7 @@
 |---|---|---|
 | `BANGER2MOVIE_BANGER_ORIGIN` | banger.page のページを開くときの接続先（URL の形の判定は `https://banger.page/...` のまま行い、開く先だけをこの origin に替える） | [fetch.md](fetch.md) |
 | `VOICEVOX_URL` | VOICEVOX エンジン | [tts.md](tts.md) |
+| `FFMPEG_PATH` | 動画の組み立てに使う ffmpeg（テストでは失敗するスクリプトに向ける） | [video.md](video.md) |
 | `ANTHROPIC_BASE_URL` | Anthropic の API | [generate.md](generate.md) |
 | `BANGER2MOVIE_YOUTUBE_API_URL`・`BANGER2MOVIE_GOOGLE_OAUTH_URL` | YouTube Data API と Google の OAuth | [upload.md](upload.md) |
 
