@@ -76,7 +76,6 @@ describe("run", () => {
 
   test.each([
     ["fetch", "https://banger.page/@a/b"],
-    ["validate", "work"],
     ["generate", "work"],
     ["render", "work"],
     ["upload", "work"],
@@ -152,10 +151,10 @@ describe("run", () => {
   });
 
   test("-- のあとの --json は JSON にしない", async () => {
-    const { code, stdout, stderr } = await exec("validate", "--", "--json");
+    const { code, stdout, stderr } = await exec("render", "--", "--json");
     expect(code).toBe(1);
     expect(stdout).toBe("");
-    expect(stderr).toBe("validate はまだ実装されていません\n");
+    expect(stderr).toBe("render はまだ実装されていません\n");
   });
 });
 

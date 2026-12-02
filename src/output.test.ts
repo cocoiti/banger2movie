@@ -51,4 +51,18 @@ describe("Output", () => {
       warnings: ["他人の資料かもしれません"],
     });
   });
+
+  test("失敗の JSON には error のあとに中身を加えられる", () => {
+    const { io, written } = capture();
+    const out = new Output(io, true);
+    out.failure("invalid-script", "1 件の誤りがあります", { errors: [{ path: "$", message: "m" }], missingNarration: [] });
+    expect(written.stdout).toBe(
+      `${JSON.stringify({
+        ok: false,
+        error: { code: "invalid-script", message: "1 件の誤りがあります" },
+        errors: [{ path: "$", message: "m" }],
+        missingNarration: [],
+      })}\n`,
+    );
+  });
 });
