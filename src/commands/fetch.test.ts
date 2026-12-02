@@ -10,7 +10,7 @@ import { formatPageJson, type PageInfo } from "../fetch/draft.js";
 import type { Io } from "../io.js";
 import { run } from "../main.js";
 import { contentHash } from "../fetch/local.js";
-import { chooseLang, LANG_IGNORED_WARNING } from "./fetch.js";
+import { chooseLang, LANG_IGNORED_WARNING, othersDeckWarning } from "./fetch.js";
 
 let dir: string;
 let server: Server;
@@ -40,9 +40,11 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-async function exec(argv: string[], env: Record<string, string> = {}) {
+async function exec(argv: string[], env: Record<string, string> = {}, terminal?: { input: string }) {
   let stdout = "";
   let stderr = "";
+  const stdin = new PassThrough();
+  if (terminal !== undefined) stdin.end(terminal.input);
   const io: Io = {
     stdout: (text) => {
       stdout += text;
@@ -50,8 +52,8 @@ async function exec(argv: string[], env: Record<string, string> = {}) {
     stderr: (text) => {
       stderr += text;
     },
-    stdin: new PassThrough(),
-    stdinIsTTY: false,
+    stdin,
+    stdinIsTTY: terminal !== undefined,
     env: { HOME: dir, XDG_CONFIG_HOME: join(dir, "xdg"), BANGER2MOVIE_BANGER_ORIGIN: origin, ...env },
   };
   const code = await run(argv, io);
@@ -164,8 +166,11 @@ describe("保存した資料本体と画像のキャッシュ", () => {
     await writeFile(join(work, "script.yaml"), "keep\n");
   }
 
-  async function fetchJson(url: string, extra: string[] = []) {
-    const result = await exec(["fetch", url, "--out", work, "--force", "--json", ...extra], { CHROME_PATH: fakeChrome });
+  async function fetchJson(url: string, extra: string[] = [], username = "alice") {
+    const result = await exec(["fetch", url, "--out", work, "--force", "--json", ...extra], {
+      CHROME_PATH: fakeChrome,
+      BANGER2MOVIE_USERNAME: username,
+    });
     return { ...result, json: JSON.parse(result.stdout) };
   }
 
@@ -222,6 +227,80 @@ describe("保存した資料本体と画像のキャッシュ", () => {
     expect(json.error.code).toBe("browser-failed");
     expect(await snapshotOfWork()).toEqual(before);
     expect((await readdir(work)).sort()).toEqual(["script.yaml", "slides", "source"]);
+  });
+
+  describe("他人の資料かもしれないとき", () => {
+    const URL_V2 = "https://banger.page/alice/talk/v/2";
+    const WARNING = othersDeckWarning(URL_V2, "alice");
+
+    test("注意は SPEC の2行を改行でつないだ文言で、資料の URL とユーザー名を表記のまま入れる", () => {
+      expect(othersDeckWarning("https://banger.page/Bob/talk/v/1", "Bob")).toBe(
+        "注意: この資料（https://banger.page/Bob/talk/v/1）の作者は @Bob です。banger.page の規約では、資料の著作権は作者に残り、\n" +
+          "第三者による再利用は許諾されていません（https://banger.page/terms）。動画にして公開してよいか、作者の許諾を確かめてください。",
+      );
+    });
+
+    test("使う人のユーザー名と大文字と小文字だけが違うときは、注意も確認も出さない", async () => {
+      await prepare(TWO_STOPS, ["001.png", "002.png"]);
+      const { code, json, stderr } = await fetchJson(URL_V2, [], "ALICE");
+      expect(code).toBe(0);
+      expect(json.warnings).toBeUndefined();
+      expect(stderr).toBe("");
+    });
+
+    test.each([
+      ["ユーザー名が違う", "bob"],
+      ["ユーザー名が未設定", ""],
+    ])("%s とき、キャッシュがあっても --json で --yes がなければ 3 で、注意を warnings と標準エラーに出し、作業フォルダを変えない", async (_name, username) => {
+      await prepare(TWO_STOPS, ["001.png", "002.png"]);
+      const before = await snapshotOfWork();
+      const { code, json, stderr } = await fetchJson(URL_V2, [], username);
+      expect(code).toBe(3);
+      expect(json.error.code).toBe("confirmation-required");
+      expect(json.warnings).toEqual([WARNING]);
+      expect(stderr).toBe(`${WARNING}\n`);
+      expect(requests).toBe(0);
+      expect(await snapshotOfWork()).toEqual(before);
+    });
+
+    test("--yes なら注意を出してキャッシュを使い、--lang の注意はそのあとに置く", async () => {
+      await prepare(TWO_STOPS, ["001.png", "002.png"]);
+      const { code, json } = await fetchJson(URL_V2, ["--yes", "--lang", "en"], "bob");
+      expect(code).toBe(0);
+      expect(json.warnings).toEqual([WARNING, LANG_IGNORED_WARNING]);
+    });
+
+    test("端末から n と答えたら 1 で、作業フォルダを変えない", async () => {
+      await prepare(TWO_STOPS, ["001.png", "002.png"]);
+      const before = await snapshotOfWork();
+      const { code, stderr } = await exec(
+        ["fetch", URL_V2, "--out", work, "--force"],
+        { CHROME_PATH: fakeChrome, BANGER2MOVIE_USERNAME: "bob" },
+        { input: "n\n" },
+      );
+      expect(code).toBe(1);
+      expect(stderr).toBe(`${WARNING}\nこの資料を取得して動画にしてよいですか? [y/N] 中止しました\n`);
+      expect(await snapshotOfWork()).toEqual(before);
+    });
+
+    test("端末から y と答えたらキャッシュを使って 0", async () => {
+      await prepare(TWO_STOPS, ["001.png", "002.png"]);
+      const { code, stderr } = await exec(
+        ["fetch", URL_V2, "--out", work, "--force"],
+        { CHROME_PATH: fakeChrome, BANGER2MOVIE_USERNAME: "bob" },
+        { input: "y\n" },
+      );
+      expect(code, stderr).toBe(0);
+      expect(stderr).toContain("保存した資料本体と画像を使います");
+      expect(requests).toBe(0);
+    });
+
+    test("版の指定のない URL で最新の版を知る要求が失敗したら、注意を出さずにその誤りで終わる", async () => {
+      const { code, json } = await fetchJson("https://banger.page/alice/talk", [], "bob");
+      expect(code).toBe(1);
+      expect(json.error.code).toBe("not-found");
+      expect(json.warnings).toBeUndefined();
+    });
   });
 
   test("空の作業フォルダで資料のページを開けなければ、作業フォルダを作らない", async () => {

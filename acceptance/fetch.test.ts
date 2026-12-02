@@ -1,4 +1,4 @@
-import { access, mkdir, readFile, stat, utimes, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
@@ -47,7 +47,13 @@ const banger = new MockBanger()
   .add({ user: "alice", slug: "talk", version: 2, title: "話の題名", html: TALK_V2 })
   .add({ user: "alice", slug: "multi", version: 1, title: "多言語", html: MULTI })
   .add({ user: "alice", slug: "nodeck", version: 1, title: "本体なし", html: undefined })
-  .add({ user: "alice", slug: "empty", version: 1, title: "読み込まれない", html: EMPTY });
+  .add({ user: "alice", slug: "empty", version: 1, title: "読み込まれない", html: EMPTY })
+  .add({ user: "bob", slug: "talk", version: 1, title: "ボブの話", html: TALK_V1 })
+  .add({ user: "bob", slug: "talk", version: 2, title: "ボブの話", html: TALK_V2 });
+
+const TERMS = "https://banger.page/terms";
+const QUESTION = "この資料を取得して動画にしてよいですか? [y/N] ";
+const NO_TERMINAL = "確認が要りますが端末がありません。--yes を付けて実行し直してください";
 
 let chromePath: string;
 let sandbox: Sandbox;
@@ -66,6 +72,8 @@ beforeEach(async () => {
   sandbox = await Sandbox.create();
   work = join(sandbox.root, "work");
   banger.reset();
+  // alice の資料を取得するテストが他人の資料の注意と確認に止められないよう、使う人を alice にしておく。
+  await sandbox.setUsername("alice");
 });
 
 afterEach(async () => {
@@ -310,6 +318,166 @@ describe("ストップごとのテキストと下書き", () => {
   );
 });
 
+/** 作業フォルダの source/・slides/・script.yaml の中身と更新日時。ないものは載せない。 */
+async function snapshotOfWork(): Promise<Record<string, string>> {
+  const files: Record<string, string> = {};
+  for (const sub of ["source", "slides"]) {
+    if (!(await exists(join(work, sub)))) continue;
+    for (const name of await readdir(join(work, sub))) {
+      const path = join(work, sub, name);
+      files[`${sub}/${name}`] = `${(await stat(path)).mtimeMs} ${(await readFile(path)).toString("base64")}`;
+    }
+  }
+  if (await exists(join(work, "script.yaml"))) files["script.yaml"] = await readFile(join(work, "script.yaml"), "utf8");
+  return files;
+}
+
+describe("他人の資料かもしれないときの注意", () => {
+  test(
+    "FETCH-010 FETCH-038: alice が /bob/talk を --yes で取得すると標準エラーに注意が出て、--json では最新の版の URL を含む同じ文言が warnings に入る",
+    async () => {
+      const plain = await fetchDeck("https://banger.page/bob/talk", ["--yes"]);
+      expect(plain.code, plain.stderr).toBe(0);
+      expect(plain.stderr).toContain("@bob");
+      expect(plain.stderr).toContain(TERMS);
+
+      const { code, json, stderr } = await fetchJson("https://banger.page/bob/talk", ["--yes", "--force"]);
+      expect(code, stderr).toBe(0);
+      expect(json.warnings).toHaveLength(1);
+      const warning = json.warnings?.[0] as string;
+      expect(warning).toContain("@bob");
+      expect(warning).toContain(TERMS);
+      expect(warning).toContain("https://banger.page/bob/talk/v/2");
+      expect(plain.stderr).toContain(warning);
+      expect(stderr).toContain(warning);
+    },
+    BROWSER_TIMEOUT * 2,
+  );
+
+  test(
+    "FETCH-011: 使う人のユーザー名が未設定なら、alice の資料でも注意が出る",
+    async () => {
+      await rm(sandbox.configFile, { force: true });
+      const { code, json, stderr } = await fetchJson("https://banger.page/alice/talk/v/2", ["--yes"]);
+      expect(code, stderr).toBe(0);
+      expect(json.warnings).toHaveLength(1);
+      expect(json.warnings?.[0]).toContain("@alice");
+      expect(json.warnings?.[0]).toContain(TERMS);
+      expect(stderr).toContain(TERMS);
+    },
+    BROWSER_TIMEOUT,
+  );
+
+  test(
+    "FETCH-012: 使う人のユーザー名が Alice なら /alice/talk で注意も確認も出ず、端末がなく --yes がなくても 0",
+    async () => {
+      await sandbox.setUsername("Alice");
+      const { code, stderr } = await fetchDeck("https://banger.page/alice/talk");
+      expect(code, stderr).toBe(0);
+      expect(stderr).not.toContain(TERMS);
+      expect(stderr).not.toContain("[y/N]");
+      expect(await exists(join(work, "script.yaml"))).toBe(true);
+    },
+    BROWSER_TIMEOUT,
+  );
+
+  test(
+    "CLI-010: 設定ファイルの username が alice でも BANGER2MOVIE_USERNAME=bob なら、/bob/talk を端末なし・--yes なしで注意なく 0 で取得する",
+    async () => {
+      const { code, stderr } = await fetchDeck("https://banger.page/bob/talk/v/1", [], { BANGER2MOVIE_USERNAME: "bob" });
+      expect(code, stderr).toBe(0);
+      expect(stderr).not.toContain(TERMS);
+    },
+    BROWSER_TIMEOUT,
+  );
+
+  test("CLI-008 FETCH-017 FETCH-040: --json で --yes がなければ 3、confirmation-required で、warnings に注意が入り、資料本体を読まず作業フォルダに何も作らない", async () => {
+    const { code, json } = await fetchJson("https://banger.page/bob/talk");
+    expect(code).toBe(3);
+    expect(json.error.code).toBe("confirmation-required");
+    expect(json.warnings).toHaveLength(1);
+    expect(json.warnings?.[0]).toContain("@bob");
+    expect(json.warnings?.[0]).toContain(TERMS);
+    expect(banger.count("deck")).toBe(0);
+    expect(await snapshotOfWork()).toEqual({});
+  });
+
+  test("FETCH-036: 端末がなく --yes も --json もなければ 3 で、注意と端末がない旨を出し、要求 0 回で作業フォルダに何も作らない", async () => {
+    const { code, stderr } = await fetchDeck("https://banger.page/bob/talk/v/1");
+    expect(code).toBe(3);
+    expect(stderr).toContain("@bob");
+    expect(stderr).toContain(TERMS);
+    expect(stderr).toContain(NO_TERMINAL);
+    expect(banger.count()).toBe(0);
+    expect(await snapshotOfWork()).toEqual({});
+  });
+
+  test("CLI-014 FETCH-013: 端末から確認に n と答えると 1 で、中止しました を出し、deck.html と script.yaml を作らない", async () => {
+    const { code, stderr } = await sandbox.runInTerminal(["fetch", "https://banger.page/bob/talk/v/1", "--out", work], {
+      env: { BANGER2MOVIE_BANGER_ORIGIN: banger.pageOrigin, CHROME_PATH: chromePath },
+      answer: "n",
+    });
+    expect(code, stderr).toBe(1);
+    expect(stderr).toContain(QUESTION);
+    expect(stderr).toContain("中止しました");
+    expect(await exists(join(work, "source", "deck.html"))).toBe(false);
+    expect(await exists(join(work, "script.yaml"))).toBe(false);
+  });
+
+  test(
+    "FETCH-037: 端末から確認に y と答えると、注意と問いを出して 0 で、deck.html と script.yaml ができる",
+    async () => {
+      const { code, stderr } = await sandbox.runInTerminal(["fetch", "https://banger.page/bob/talk/v/1", "--out", work], {
+        env: { BANGER2MOVIE_BANGER_ORIGIN: banger.pageOrigin, CHROME_PATH: chromePath },
+        answer: "y",
+      });
+      expect(code, stderr).toBe(0);
+      expect(stderr).toContain("@bob");
+      expect(stderr).toContain(TERMS);
+      expect(stderr).toContain(QUESTION);
+      expect(await exists(join(work, "source", "deck.html"))).toBe(true);
+      expect(await exists(join(work, "script.yaml"))).toBe(true);
+    },
+    BROWSER_TIMEOUT,
+  );
+
+  test(
+    "FETCH-039: languages のない /bob/talk/v/1 を --lang en --yes --json で取得すると、warnings は他人の資料の注意、--lang の注意の順",
+    async () => {
+      const { code, json } = await fetchJson("https://banger.page/bob/talk/v/1", ["--lang", "en", "--yes"]);
+      expect(code).toBe(0);
+      expect(json.warnings).toHaveLength(2);
+      expect(json.warnings?.[0]).toContain("@bob");
+      expect(json.warnings?.[1]).toBe("注意: この資料は複数の言語を持たないため --lang は使いません");
+    },
+    BROWSER_TIMEOUT,
+  );
+
+  test(
+    "FETCH-035: キャッシュを使うときも、--force --yes では要求 0 回で注意を出し、--json で --yes がなければ 3 で作業フォルダを変えない",
+    async () => {
+      const url = "https://banger.page/bob/talk/v/1";
+      expect((await fetchDeck(url, ["--yes"])).code).toBe(0);
+      banger.reset();
+      const cached = await fetchDeck(url, ["--force", "--yes"]);
+      expect(cached.code, cached.stderr).toBe(0);
+      expect(banger.count()).toBe(0);
+      expect(cached.stderr).toContain("@bob");
+      expect(cached.stderr).toContain(TERMS);
+
+      const before = await snapshotOfWork();
+      const { code, json } = await fetchJson(url, ["--force"]);
+      expect(code).toBe(3);
+      expect(json.error.code).toBe("confirmation-required");
+      expect(json.warnings).toHaveLength(1);
+      expect(json.warnings?.[0]).toContain("@bob");
+      expect(json.warnings?.[0]).toContain(TERMS);
+      expect(await snapshotOfWork()).toEqual(before);
+    },
+    BROWSER_TIMEOUT * 2,
+  );
+});
+
 describe("作業フォルダに台本があるとき", () => {
   test("FETCH-014: --force なしなら要求 0 回で script-exists、script.yaml は変わらない", async () => {
     await mkdir(work, { recursive: true });
@@ -401,6 +569,7 @@ describe("手元の資料", () => {
 
   beforeEach(async () => {
     deck = await writeLocalDeck(join(sandbox.root, "decks", "my-deck"));
+    await rm(sandbox.configFile, { force: true });
   });
 
   function fetchLocal(extra: string[] = [], env: Record<string, string> = {}, target = deck): Promise<CliResult> {

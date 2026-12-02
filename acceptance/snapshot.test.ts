@@ -79,6 +79,8 @@ beforeEach(async () => {
   sandbox = await Sandbox.create();
   work = join(sandbox.root, "work");
   banger.reset();
+  // 資料はどれも alice のものなので、他人の資料の注意と確認に止められないよう、使う人を alice にしておく。
+  await sandbox.setUsername("alice");
 });
 
 afterEach(async () => {
