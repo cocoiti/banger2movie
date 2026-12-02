@@ -21,6 +21,7 @@
 | `VOICEVOX_URL` | VOICEVOX エンジン | [tts.md](tts.md) |
 | `FFMPEG_PATH` | 動画の組み立てに使う ffmpeg（テストでは失敗するスクリプトに向ける） | [video.md](video.md) |
 | `BANGER2MOVIE_YOUTUBE_API_URL`・`BANGER2MOVIE_GOOGLE_OAUTH_URL` | YouTube Data API と Google の OAuth | [upload.md](upload.md) |
+| `BANGER2MOVIE_NO_BROWSER` | `1` のとき、upload の認可でブラウザを開かず、認可の URL を標準エラーに出すだけにする（テストで実際のブラウザを開かないため。認可の画面は模さず、テストが標準エラーの URL から `redirect_uri` と `state` を読んで受け口に結果を送る） | [upload.md](upload.md) |
 
 テスト用の資料のページは、banger.page のページと同じく、資料本体を別の origin の `iframe#deck` で読み込む形にする。
 
@@ -32,6 +33,7 @@
 - 受け入れテストは、ビルドした CLI の入り口を Node.js の子プロセスで実行して確かめる。子プロセスの環境変数はテストが毎回決めた最小のものにし、`HOME` と `XDG_CONFIG_HOME` は一時フォルダにし、`BANGER2MOVIE_USERNAME` は渡さない（開発者の設定に左右されないため）。
 - Node.js の版は `package.json` の `engines`（`>=20`）とそろえ、CI は Node.js 20 で動かす。
 - ワークフローは `secrets` を参照しない。テストは API のキーなしで通る。
+- 受け入れテストは実際の Google・YouTube に接続しない。upload の受け入れテストの子プロセスには、`BANGER2MOVIE_YOUTUBE_API_URL` と `BANGER2MOVIE_GOOGLE_OAUTH_URL` を必ず模したサーバー（または接続できない先）に向けて渡し、認可の流れに入るテストには `BANGER2MOVIE_NO_BROWSER=1` を渡す。
 
 ### 受け入れ条件と受け入れテストの対応
 
@@ -61,3 +63,4 @@
 - **OPS-005**: `npm pack --dry-run` の中身に、`banger2movie` のコマンドの入り口のファイルと、スキルの `SKILL.md` の元になるファイルが入る
 - **OPS-006**: `.gitignore` が `.env` を外し、`.env.example` を外さない
 - **OPS-007**: 今の `acceptance/` の受け入れテストの名前の一覧を名前を確かめる関数に渡したとき、誤りが0件である
+- **OPS-008**: `BANGER2MOVIE_NO_BROWSER=1` を付け、トークンがない状態で端末から `upload --yes` を実行したとき、ブラウザを開くコマンド（テストでは `PATH` の先頭に置いた、呼ばれたことを記録する `open`・`xdg-open`）が呼ばれず、標準エラーに認可の URL が出る

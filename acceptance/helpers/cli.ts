@@ -58,12 +58,12 @@ export class Sandbox {
   }
 
   /**
-   * 標準入力を端末（擬似端末）にしてビルドした CLI を実行し、確認の問い（`[y/N] `）が出たら `answer` を1行で答える。
+   * 標準入力を端末（擬似端末）にしてビルドした CLI を実行し、確認の問い（`[y/N] `）が出たら `answer` を1行で答える（`answer` がなければ答えない）。出力が増えるたびに `onOutput` へそこまでの出力を渡す。
    * 擬似端末は OS の `script` コマンドで作る（docs/adr/2026-12-02-acceptance-tty-with-script-command.md）。
    * CLI の標準エラーは擬似端末を通るので、`stderr` には答えのエコーも入る（改行は `\n` にそろえる）。
    * CLI の標準出力は擬似端末を通さずにファイルへ書かせ、`stdout` に返す。
    */
-  async runInTerminal(args: readonly string[], options: { env?: Record<string, string>; answer: string }): Promise<CliResult> {
+  async runInTerminal(args: readonly string[], options: { env?: Record<string, string>; answer?: string; onOutput?: (output: string) => void }): Promise<CliResult> {
     const stdoutFile = join(this.root, `.terminal-stdout-${process.hrtime.bigint()}`);
     const command = `exec ${[process.execPath, cliEntry, ...args].map(shellQuote).join(" ")} >${shellQuote(stdoutFile)}`;
     // macOS の script は標準入力がソケット（Node の pipe）だと始まらないので、cat を挟んで本物のパイプにする。
@@ -81,13 +81,17 @@ export class Sandbox {
       let answered = false;
       stdout.setEncoding("utf8").on("data", (chunk: string) => {
         output += chunk;
+        options.onOutput?.(output.replaceAll("\r\n", "\n"));
         // 問いが出る前に答えを送ると読み落とされることがあるので、問いを見てから送り、入力を閉じる。
-        if (!answered && output.includes("[y/N] ")) {
+        if (!answered && options.answer !== undefined && output.includes("[y/N] ")) {
           answered = true;
           stdin.end(`${options.answer}\n`);
         }
       });
-      stderr.setEncoding("utf8").on("data", (chunk: string) => (output += chunk));
+      stderr.setEncoding("utf8").on("data", (chunk: string) => {
+        output += chunk;
+        options.onOutput?.(output.replaceAll("\r\n", "\n"));
+      });
       status.setEncoding("utf8").on("data", (chunk: string) => {
         exitStatus += chunk;
         stdin.end();
