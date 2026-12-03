@@ -13,7 +13,9 @@ import {
   PAGE_JSON,
   SLIDES_DIR,
   SOURCE_DIR,
+  draftVoice,
   writeSource,
+  type DraftVoice,
   type PageInfo,
 } from "../fetch/draft.js";
 import {
@@ -30,6 +32,7 @@ import { checkStopCount, snapshotTimeoutMs } from "../fetch/snapshot.js";
 import { canonicalUrl, deckUrl, pageUrl, parseDeckUrl } from "../fetch/url.js";
 import type { Io } from "../io.js";
 import type { Output } from "../output.js";
+import { isTtsEngineName, TTS_ENGINES } from "../script.js";
 import { SCRIPT_FILE } from "../target.js";
 import type { Command, CommandContext, OptionValues } from "./types.js";
 
@@ -50,8 +53,8 @@ export const fetchCommand: Command = {
   name: "fetch",
   summary: "資料を取得し、画像と script.yaml の下書きを作る",
   usage: [
-    "fetch <URL> [--out <dir>] [--lang <言語>] [--refresh] [--force] [--yes] [--json]",
-    "fetch <パス> [--url <URL>] [--user <名前>] [--out <dir>] [--lang <言語>] [--refresh] [--force] [--json]",
+    "fetch <URL> [--out <dir>] [--lang <言語>] [--engine voicevox|gemini] [--speaker <名前>] [--refresh] [--force] [--yes] [--json]",
+    "fetch <パス> [--url <URL>] [--user <名前>] [--out <dir>] [--lang <言語>] [--engine voicevox|gemini] [--speaker <名前>] [--refresh] [--force] [--json]",
   ],
   optionHelp: [
     "<パス>           まだ公開していない手元の資料（index.html のあるフォルダか .html のファイル）",
@@ -59,6 +62,8 @@ export const fetchCommand: Command = {
     "--lang <言語>    複数の言語を持つ資料で使う言語",
     "--url <URL>      手元の資料の公開予定の URL（source.url に書く。YouTube に上げる前に入れ直す）",
     "--user <名前>    手元の資料の作者のユーザー名（既定は banger2movie config の username）",
+    "--engine <名前>  下書きの読み上げのエンジン（voicevox か gemini。既定 voicevox）",
+    "--speaker <名前> 下書きの話者（gemini では声の名前。既定 ずんだもん、gemini は Kore）。使えるかは render で確かめる",
     "--refresh        保存した資料本体と画像を使わずに取り直す",
     "--force          作業フォルダに script.yaml があっても書き直す",
     "--yes            確認を省く",
@@ -68,6 +73,8 @@ export const fetchCommand: Command = {
     lang: { type: "string" },
     url: { type: "string" },
     user: { type: "string" },
+    engine: { type: "string" },
+    speaker: { type: "string" },
     refresh: { type: "boolean" },
     force: { type: "boolean" },
     yes: { type: "boolean" },
@@ -75,13 +82,31 @@ export const fetchCommand: Command = {
   arity: { min: 1, max: 1 },
   async run(ctx) {
     const target = ctx.positionals[0] as string;
-    if (isLocalTarget(target)) return fetchLocal(ctx, target);
+    // 読み上げの指定の誤りは、取得を始める前に（資料の URL でも手元の資料でも）使い方の誤りにする。
+    const voice = voiceOption(ctx.values);
+    if (isLocalTarget(target)) return fetchLocal(ctx, target, voice);
     if (ctx.values.url !== undefined || ctx.values.user !== undefined) {
       throw new UsageError("--url・--user は手元の資料（フォルダのパス）を渡したときだけ使えます");
     }
-    return fetchPublished(ctx, target);
+    return fetchPublished(ctx, target, voice);
   },
 };
+
+/**
+ * `--engine`・`--speaker` から下書きの `voice` を決める（docs/spec/fetch.md の「読み上げの指定」）。
+ * 話者の名前が使えるかは確かめない（エンジンにつながず、API キーも読まない）。
+ */
+function voiceOption(values: OptionValues): DraftVoice {
+  const engine = stringOption(values.engine);
+  if (engine !== undefined && !isTtsEngineName(engine)) {
+    throw new UsageError(`--engine の値が正しくありません: ${JSON.stringify(engine)}（使えるエンジン: ${TTS_ENGINES.join(", ")}）`);
+  }
+  const speaker = stringOption(values.speaker);
+  if (speaker !== undefined && speaker.trim() === "") {
+    throw new UsageError(`--speaker の値が空です（話者の名前を渡してください）`);
+  }
+  return draftVoice(engine, speaker);
+}
 
 type FetchResult = { dir: string; script: string; slides: number; source: PageInfo };
 
@@ -89,7 +114,7 @@ type FetchResult = { dir: string; script: string; slides: number; source: PageIn
 type InfoInput = { deckHtml: string; lang: string };
 
 /** 資料の URL を取得する（docs/spec/fetch.md）。 */
-async function fetchPublished({ io, out, values, json, yes }: CommandContext, target: string): Promise<FetchResult> {
+async function fetchPublished({ io, out, values, json, yes }: CommandContext, target: string, voice: DraftVoice): Promise<FetchResult> {
   const ref = parseDeckUrl(target);
   const workDir = resolveWorkDir(values, ref.user, ref.slug);
   const requestedLang = stringOption(values.lang);
@@ -123,14 +148,14 @@ async function fetchPublished({ io, out, values, json, yes }: CommandContext, ta
       fetchedAt: new Date().toISOString(),
     })));
   }
-  return writeDraft(out, workDir, info, stops, cached !== undefined);
+  return writeDraft(out, workDir, info, stops, cached !== undefined, voice);
 }
 
 /**
  * 手元の資料のフォルダを取得する（docs/spec/fetch.md の「手元の資料」）。banger.page には要求を送らない。
  * 手元の資料は使う人自身の資料なので、他人の資料の注意も確認も出さない。
  */
-async function fetchLocal({ io, out, values, json }: CommandContext, target: string): Promise<FetchResult> {
+async function fetchLocal({ io, out, values, json }: CommandContext, target: string, voice: DraftVoice): Promise<FetchResult> {
   const deck = await resolveLocalDeck(target, process.cwd());
   const url = typeof values.url === "string" ? deckUrl(parseDeckUrl(values.url)) : `${LOCAL_URL_PREFIX}${deck.dir}`;
   const user = await localUser(io.env, values.user);
@@ -177,7 +202,7 @@ async function fetchLocal({ io, out, values, json }: CommandContext, target: str
       await server.close();
     }
   }
-  return writeDraft(out, workDir, info, stops, cached !== undefined);
+  return writeDraft(out, workDir, info, stops, cached !== undefined, voice);
 }
 
 /**
@@ -238,13 +263,20 @@ async function locateChrome(io: Io, json: boolean): Promise<string> {
   }
 }
 
-async function writeDraft(out: Output, workDir: string, info: PageInfo, stops: DeckStop[], cached: boolean): Promise<FetchResult> {
+async function writeDraft(
+  out: Output,
+  workDir: string,
+  info: PageInfo,
+  stops: DeckStop[],
+  cached: boolean,
+  voice: DraftVoice,
+): Promise<FetchResult> {
   if (!cached) {
     out.info(`資料を保存しました: ${join(workDir, SOURCE_DIR, PAGE_JSON)}`);
     out.info(`スライドの画像を描きました（${stops.length} 枚）: ${join(workDir, SLIDES_DIR)}`);
   }
   const scriptPath = join(workDir, SCRIPT_FILE);
-  await writeFileAtomic(scriptPath, formatDraftScript(info, stops));
+  await writeFileAtomic(scriptPath, formatDraftScript(info, stops, voice));
   out.info(`script.yaml の下書きを書きました（${stops.length} 枚）: ${scriptPath}`);
   out.info(`各スライドの narration を書いてから、banger2movie render ${workDir} を実行してください`);
   return { dir: workDir, script: scriptPath, slides: stops.length, source: info };

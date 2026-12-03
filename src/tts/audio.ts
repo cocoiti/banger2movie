@@ -3,7 +3,7 @@ import { readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "../files.js";
 import type { Script } from "../script.js";
-import type { TtsEngine, Voice } from "./engine.js";
+import type { TtsEngine } from "./engine.js";
 
 /**
  * スライドごとの音声とそのキャッシュ（docs/spec/tts.md の「音声のキャッシュ」）。
@@ -26,6 +26,8 @@ export interface SlideAudio {
 export interface BuildAudioOptions {
   workDir: string;
   script: Script;
+  /** 音声のキーの、台本の前までの値（`voiceKeyParts` で作る）。 */
+  voiceKey: readonly unknown[];
   /** エンジンを開く。合成が要るスライドがあるときだけ、1回だけ呼ぶ。 */
   openEngine: () => Promise<TtsEngine>;
   /** 1枚の音声ができるたびに呼ぶ。 */
@@ -37,9 +39,11 @@ export function slideNumber(slide: number): string {
   return String(slide).padStart(3, "0");
 }
 
-/** エンジン・話者・スタイル・速さ・台本の順の配列の JSON の SHA-256（16進）。 */
-export function audioKey(voice: Voice, narration: string): string {
-  const json = JSON.stringify([voice.engine, voice.speaker, voice.style, voice.speed, narration]);
+/**
+ * 音声のキー。声の設定の値（`voiceKey`。先頭はエンジンの名前）に台本を続けた配列の JSON の SHA-256（16進）。
+ */
+export function audioKey(voiceKey: readonly unknown[], narration: string): string {
+  const json = JSON.stringify([...voiceKey, narration]);
   return createHash("sha256").update(json).digest("hex");
 }
 
@@ -55,7 +59,7 @@ export async function buildAudio(options: BuildAudioOptions): Promise<SlideAudio
   for (const [index, slide] of script.slides.entries()) {
     if (slide.skip) continue;
     const number = slideNumber(index + 1);
-    const key = audioKey(script.voice, slide.narration);
+    const key = audioKey(options.voiceKey, slide.narration);
     const wav = join(dir, `${number}.wav`);
     const json = join(dir, `${number}.json`);
     plans.push({ slide: index + 1, narration: slide.narration, key, wav, json, cached: await cachedDuration(wav, json, key) });
@@ -69,7 +73,7 @@ export async function buildAudio(options: BuildAudioOptions): Promise<SlideAudio
       audio = { slide: plan.slide, wav: plan.wav, duration: plan.cached, cached: true };
     } else {
       engine ??= await options.openEngine();
-      const speech = await engine.synthesize(plan.narration, script.voice);
+      const speech = await engine.synthesize(plan.narration, script.voice, plan.slide);
       // 古い .json を先に消してから .wav を置き換える。途中で失敗しても、.json があれば対の .wav は書き終わっている。
       await rm(plan.json, { force: true });
       await writeFileAtomic(plan.wav, speech.wav);

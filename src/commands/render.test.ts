@@ -5,6 +5,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { Io } from "../io.js";
 import { run } from "../main.js";
+import { audioResponse, DUMMY_GEMINI_KEY, sendJson, silentPcm, sentText, startFakeGemini, type FakeGemini } from "../tts/test-gemini.js";
 import { startFakeVoicevox, synthesisCount, type FakeVoicevox } from "../tts/test-voicevox.js";
 import { writeFakeFfmpeg, writesLastArg } from "../video/test-ffmpeg.js";
 
@@ -209,5 +210,124 @@ describe("render", () => {
     expect(code).toBe(1);
     expect(JSON.parse(stdout).error.code).toBe("tts-failed");
     expect(await readdir(join(dir, "audio")).catch(() => [])).toEqual([]);
+  });
+});
+
+describe("render（gemini）", () => {
+  let gemini: FakeGemini;
+  const GEMINI_VOICE = "voice:\n  engine: gemini\n  speaker: Puck\n";
+
+  beforeEach(async () => {
+    gemini = await startFakeGemini();
+  });
+
+  afterEach(async () => {
+    await gemini.close();
+  });
+
+  function geminiEnv(extra: Record<string, string> = {}): Record<string, string> {
+    return {
+      VOICEVOX_URL: fake.url,
+      BANGER2MOVIE_GEMINI_API_URL: gemini.url,
+      BANGER2MOVIE_GEMINI_RETRY_WAIT_MS: "1",
+      GEMINI_API_KEY: DUMMY_GEMINI_KEY,
+      ...extra,
+    };
+  }
+
+  test("模した Gemini で音声を作り、説明欄に Gemini のクレジットを書き、VOICEVOX には要求しない", async () => {
+    await writeScript(TWO_SLIDES, GEMINI_VOICE);
+    const { code, stdout } = await exec(["render", dir, "--json"], geminiEnv());
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toMatchObject({ ok: true, duration: 4, slides: 2 });
+    expect(gemini.requests.map(sentText)).toEqual(["一枚目", "二枚目"]);
+    expect(fake.requests).toHaveLength(0);
+    expect(await readFile(join(dir, "description.txt"), "utf8")).toBe(
+      "題名\n\n元の資料: https://banger.page/alice/talk/v/2\n作者: Alice（@alice）\n\n読み上げ: Google Gemini TTS\n",
+    );
+  });
+
+  test("すべて作ってあれば、API キーがなく Gemini につながらなくても作れる", async () => {
+    await writeScript(TWO_SLIDES, GEMINI_VOICE);
+    expect((await exec(["render", dir], geminiEnv())).code).toBe(0);
+    const url = gemini.url;
+    await gemini.close();
+    const { code } = await exec(["render", dir], { BANGER2MOVIE_GEMINI_API_URL: url });
+    expect(code).toBe(0);
+    gemini = await startFakeGemini();
+  });
+
+  test("設定の geminiModel を変えると作り直し、モデルを path に入れる", async () => {
+    await writeScript(TWO_SLIDES, GEMINI_VOICE);
+    await exec(["render", dir], geminiEnv());
+    expect((await exec(["config", "set", "geminiModel", "m-config"])).code).toBe(0);
+    gemini.requests.length = 0;
+    expect((await exec(["render", dir], geminiEnv())).code).toBe(0);
+    expect(gemini.requests.map((r) => r.url)).toEqual([
+      "/v1beta/models/m-config:generateContent",
+      "/v1beta/models/m-config:generateContent",
+    ]);
+  });
+
+  test("API キーがないときは、声の名前より先に gemini-api-key-missing で、要求せず音声を作らない", async () => {
+    await writeScript(TWO_SLIDES, "voice:\n  engine: gemini\n  speaker: ずんだもん\n");
+    for (const key of [{}, { GEMINI_API_KEY: "  " }] as Record<string, string>[]) {
+      const { code, stdout } = await exec(["render", dir, "--json"], { BANGER2MOVIE_GEMINI_API_URL: gemini.url, ...key });
+      expect(code).toBe(1);
+      expect(JSON.parse(stdout).error).toEqual({
+        code: "gemini-api-key-missing",
+        message: "Gemini の API キーがありません。環境変数 GEMINI_API_KEY に設定してから、もう一度実行してください",
+      });
+    }
+    const plain = await exec(["render", dir], { BANGER2MOVIE_GEMINI_API_URL: gemini.url });
+    expect(plain.stderr).toContain("Gemini の API キーがありません。");
+    expect(gemini.requests).toHaveLength(0);
+    expect(await readdir(join(dir, "audio")).catch(() => [])).toEqual([]);
+  });
+
+  test("ffmpeg がないときは API キーより先に ffmpeg-not-found", async () => {
+    await writeScript(TWO_SLIDES, GEMINI_VOICE);
+    const { stdout } = await exec(["render", dir, "--json"], { BANGER2MOVIE_GEMINI_API_URL: gemini.url, FFMPEG_PATH: "", PATH: "" });
+    expect(JSON.parse(stdout).error.code).toBe("ffmpeg-not-found");
+    expect(gemini.requests).toHaveLength(0);
+  });
+
+  test("使えない声の名前は speaker-not-found で、--json でも声の名前を1行に1つ標準エラーに出す", async () => {
+    await writeScript(TWO_SLIDES, "voice:\n  engine: gemini\n  speaker: ずんだもん\n");
+    const { code, stdout, stderr } = await exec(["render", dir, "--json"], geminiEnv());
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).error.code).toBe("speaker-not-found");
+    const lines = stderr.split("\n");
+    expect(lines.slice(0, 2)).toEqual(["声の名前が見つかりません: ずんだもん", "使える声の名前:"]);
+    expect(lines).toContain("Kore");
+    expect(lines).toContain("Puck");
+    expect(gemini.requests).toHaveLength(0);
+  });
+
+  test("混み合っているときは --json でも再試行の知らせを標準エラーに出し、標準出力は JSON 1つだけ", async () => {
+    await writeScript(TWO_SLIDES, GEMINI_VOICE);
+    gemini.respond = (res, index) => {
+      if (index === 0) sendJson(res, 429, {});
+      else res.end(audioResponse(silentPcm(0.1).toString("base64")));
+    };
+    const { code, stdout, stderr } = await exec(["render", dir, "--json"], geminiEnv());
+    expect(code).toBe(0);
+    expect(stderr).toBe("Gemini が混み合っています。2秒待って再試行します（1/3）\n");
+    expect(stdout.trim().split("\n")).toHaveLength(1);
+    expect(gemini.requests).toHaveLength(3);
+  });
+
+  test("キーの値を出力にも作業フォルダにも書かない（応答の誤りにキーがあっても）", async () => {
+    await writeScript(TWO_SLIDES, GEMINI_VOICE);
+    gemini.respond = (res) => sendJson(res, 400, { error: { message: `invalid ${DUMMY_GEMINI_KEY}` } });
+    const failed = await exec(["render", dir, "--json"], geminiEnv());
+    expect(JSON.parse(failed.stdout).error.code).toBe("tts-failed");
+    gemini.respond = undefined;
+    const ok = await exec(["render", dir], geminiEnv());
+    expect(ok.code).toBe(0);
+    for (const output of [failed.stdout, failed.stderr, ok.stdout, ok.stderr]) expect(output).not.toContain(DUMMY_GEMINI_KEY);
+    for (const name of await readdir(join(dir, "audio"))) {
+      expect(await readFile(join(dir, "audio", name), "latin1")).not.toContain(DUMMY_GEMINI_KEY);
+    }
   });
 });

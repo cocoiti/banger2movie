@@ -1,13 +1,14 @@
 import { CliError, ExitCode } from "../errors.js";
-import { createVoicevoxEngine, resolveVoicevoxUrl } from "./voicevox.js";
-import type { Script } from "../script.js";
+import type { Voice } from "../script.js";
+import { GEMINI_CREDIT, geminiKeyParts, openGeminiEngine } from "./gemini.js";
+import { createVoicevoxEngine, resolveVoicevoxUrl, voicevoxCredit } from "./voicevox.js";
 
 /**
  * 読み上げのエンジンの共通の形（docs/spec/tts.md の「用語」の「エンジン」）。
  * エンジンの名前（`voice.engine`）から実装を選ぶ。
  */
 
-export type Voice = Script["voice"];
+export type { Voice };
 
 /** 合成した音声。 */
 export interface Speech {
@@ -17,45 +18,75 @@ export interface Speech {
   duration: number;
 }
 
-/** 話者とそのスタイルの名前。 */
+/** 話者とそのスタイルの名前（Gemini では声の名前で、スタイルは空）。 */
 export interface Speaker {
   name: string;
   styles: string[];
 }
 
 export interface TtsEngine {
-  /** 台本を声の設定で読み上げる。 */
-  synthesize(text: string, voice: Voice): Promise<Speech>;
+  /** 台本を声の設定で読み上げる。`slide` はスライドの番号（1から。誤りの文言に使う）。 */
+  synthesize(text: string, voice: Voice, slide: number): Promise<Speech>;
   /** 話者とスタイルの一覧。 */
   speakers(): Promise<Speaker[]>;
-  /** 説明欄に入れるクレジットの文言。 */
-  credit(voice: Voice): string;
 }
 
-/** 話者とスタイルが一覧にないときの誤り。`speakers` は使える話者の一覧。 */
+/** エンジンを開くときに使う外との口。 */
+export interface EngineContext {
+  env: NodeJS.ProcessEnv;
+  /** 人に向けた文章（再試行の知らせなど）を標準エラーに出す。`--json` のときも出す。 */
+  stderr(text: string): void;
+}
+
+/** 話者（Gemini では声の名前）が使えないときの誤り。`speakers` は使えるものの一覧。 */
 export class SpeakerNotFoundError extends CliError {
   readonly speakers: Speaker[];
+  /** 一覧の前に出す見出し。 */
+  readonly heading: string;
 
   constructor(voice: Voice, speakers: Speaker[]) {
-    super("speaker-not-found", `話者が見つかりません: ${voice.speaker}（${voice.style}）`, ExitCode.failure);
+    const message =
+      voice.engine === "voicevox"
+        ? `話者が見つかりません: ${voice.speaker}（${voice.style}）`
+        : `声の名前が見つかりません: ${voice.speaker}`;
+    super("speaker-not-found", message, ExitCode.failure);
     this.name = "SpeakerNotFoundError";
     this.speakers = speakers;
+    this.heading = voice.engine === "voicevox" ? "使える話者:" : "使える声の名前:";
   }
 }
 
-/** 使える話者を1話者1行、`<話者の名前>（<スタイルの名前>、…）` の形にする。 */
+/** 使えるものを1行に1つ、`<話者の名前>（<スタイルの名前>、…）`（スタイルがなければ名前だけ）の形にする。 */
 export function formatSpeakers(speakers: readonly Speaker[]): string[] {
-  return speakers.map((speaker) => `${speaker.name}（${speaker.styles.join("、")}）`);
+  return speakers.map((speaker) => (speaker.styles.length === 0 ? speaker.name : `${speaker.name}（${speaker.styles.join("、")}）`));
 }
 
-/** エンジンの名前から実装を選ぶ表（今は voicevox だけ）。 */
-const ENGINES: Record<string, (env: NodeJS.ProcessEnv) => Promise<TtsEngine>> = {
-  voicevox: async (env) => createVoicevoxEngine({ url: await resolveVoicevoxUrl(env) }),
-};
+/**
+ * 音声のキー（docs/spec/tts.md の「用語」の「キー」）の、台本の前までの値。既定値と設定を埋めたあとの値で、先頭はエンジンの名前。
+ * エンジンにはつながず、API キーも読まない。
+ */
+export async function voiceKeyParts(voice: Voice, env: NodeJS.ProcessEnv): Promise<unknown[]> {
+  if (voice.engine === "gemini") return geminiKeyParts(voice, env);
+  // voicevox のキーの並びは変えない（作ってある音声を作り直さないため）。
+  return [voice.engine, voice.speaker, voice.style, voice.speed];
+}
 
-/** `voice.engine` のエンジンを開く。 */
-export async function openEngine(voice: Voice, env: NodeJS.ProcessEnv): Promise<TtsEngine> {
-  const open = ENGINES[voice.engine];
-  if (open === undefined) throw new CliError("internal-error", `知らないエンジン: ${voice.engine}`, ExitCode.failure);
-  return open(env);
+/** 説明欄に入れるクレジットの文言。エンジンを開かずに決まる。 */
+export function engineCredit(voice: Voice): string {
+  return voice.engine === "gemini" ? GEMINI_CREDIT : voicevoxCredit(voice);
+}
+
+/**
+ * `voice.engine` のエンジンを開く。VOICEVOX は開くだけではつながない。
+ * Gemini は開くときに API キーと声の名前を確かめる（どちらも API に要求する前）。
+ */
+export async function openEngine(voice: Voice, context: EngineContext): Promise<TtsEngine> {
+  switch (voice.engine) {
+    case "voicevox":
+      return createVoicevoxEngine({ url: await resolveVoicevoxUrl(context.env) });
+    case "gemini":
+      return openGeminiEngine(voice, context);
+    default:
+      throw new CliError("internal-error", `知らないエンジン: ${(voice as { engine: string }).engine}`, ExitCode.failure);
+  }
 }

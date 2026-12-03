@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { CliError } from "../errors.js";
 import { DEFAULTS, type Script, type Slide } from "../script.js";
 import { audioKey, buildAudio, slideNumber } from "./audio.js";
-import type { TtsEngine, Voice } from "./engine.js";
+import type { TtsEngine } from "./engine.js";
 import { makeWav } from "./test-wav.js";
 
 let dir: string;
@@ -22,15 +22,18 @@ function slide(narration: string, skip = false): Slide {
   return { image: "slides/001.png", imagePath: "", text: "", notes: "", narration, pause: 0.5, skip };
 }
 
-function script(slides: Slide[], voice: Partial<Voice> = {}): Script {
+function script(slides: Slide[]): Script {
   return {
     version: 1,
     source: { url: "", user: "", slug: "", version: 1, title: "", author: "", lang: "ja", local: false },
     video: { ...DEFAULTS.video },
-    voice: { ...DEFAULTS.voice, ...voice },
+    voice: { ...DEFAULTS.voice },
     slides,
   };
 }
+
+/** 音声のキーの、台本の前までの値（voicevox の既定）。 */
+const voiceKey = ["voicevox", "ずんだもん", "ノーマル", 1] as const;
 
 /** 呼ばれた台本を記録するエンジン。`fail` の台本では誤りを投げる。 */
 function stubEngine(options: { fail?: string } = {}) {
@@ -45,7 +48,6 @@ function stubEngine(options: { fail?: string } = {}) {
     async speakers() {
       return [];
     },
-    credit: () => "",
   };
   return {
     texts,
@@ -58,18 +60,10 @@ function stubEngine(options: { fail?: string } = {}) {
 }
 
 describe("audioKey", () => {
-  test("エンジン・話者・スタイル・速さ・台本の順の配列の JSON の SHA-256", () => {
-    const voice: Voice = { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1 };
-    // sha256('["voicevox","ずんだもん","ノーマル",1,"こんにちは"]')
-    expect(audioKey(voice, "こんにちは")).toBe("eaeccec0a7923eb7aebd8f183940311a35165db087f71542aae598df72d4a601");
-    for (const changed of [
-      audioKey({ ...voice, speaker: "四国めたん" }, "こんにちは"),
-      audioKey({ ...voice, style: "あまあま" }, "こんにちは"),
-      audioKey({ ...voice, speed: 1.2 }, "こんにちは"),
-      audioKey(voice, "こんばんは"),
-    ]) {
-      expect(changed).not.toBe(audioKey(voice, "こんにちは"));
-    }
+  test("声の設定の値に台本を続けた配列の JSON の SHA-256", () => {
+    // sha256('["voicevox","ずんだもん","ノーマル",1,"こんにちは"]')。voicevox のキーは前と同じ値になる。
+    expect(audioKey(voiceKey, "こんにちは")).toBe("eaeccec0a7923eb7aebd8f183940311a35165db087f71542aae598df72d4a601");
+    expect(audioKey(voiceKey, "こんばんは")).not.toBe(audioKey(voiceKey, "こんにちは"));
   });
 });
 
@@ -85,7 +79,7 @@ describe("buildAudio", () => {
   test("skip でないスライドの .wav と .json を書き、skip のスライドは作らない", async () => {
     const stub = stubEngine();
     const s = script([slide("一枚目"), slide("二枚目", true), slide("三枚目")]);
-    const audio = await buildAudio({ workDir: dir, script: s, openEngine: stub.openEngine });
+    const audio = await buildAudio({ workDir: dir, script: s, voiceKey, openEngine: stub.openEngine });
     expect(audio.map((a) => [a.slide, a.cached, a.duration])).toEqual([
       [1, false, 1.5],
       [3, false, 1.5],
@@ -93,26 +87,27 @@ describe("buildAudio", () => {
     expect(stub.texts).toEqual(["一枚目", "三枚目"]);
     expect((await readdir(join(dir, "audio"))).sort()).toEqual(["001.json", "001.wav", "003.json", "003.wav"]);
     expect(JSON.parse(await readFile(join(dir, "audio", "001.json"), "utf8"))).toEqual({
-      key: audioKey(s.voice, "一枚目"),
+      key: audioKey(voiceKey, "一枚目"),
       duration: 1.5,
     });
   });
 
   test("すべてキャッシュにあればエンジンを開かない", async () => {
     const s = script([slide("一枚目"), slide("二枚目")]);
-    await buildAudio({ workDir: dir, script: s, openEngine: stubEngine().openEngine });
+    await buildAudio({ workDir: dir, script: s, voiceKey, openEngine: stubEngine().openEngine });
     const again = stubEngine();
-    const audio = await buildAudio({ workDir: dir, script: s, openEngine: again.openEngine });
+    const audio = await buildAudio({ workDir: dir, script: s, voiceKey, openEngine: again.openEngine });
     expect(again.opened()).toBe(0);
     expect(audio.map((a) => a.cached)).toEqual([true, true]);
   });
 
   test("台本を直したスライドだけ作り直し、エンジンは1回だけ開く", async () => {
-    await buildAudio({ workDir: dir, script: script([slide("一枚目"), slide("二枚目"), slide("三枚目")]), openEngine: stubEngine().openEngine });
+    await buildAudio({ workDir: dir, script: script([slide("一枚目"), slide("二枚目"), slide("三枚目")]), voiceKey, openEngine: stubEngine().openEngine });
     const again = stubEngine();
     await buildAudio({
       workDir: dir,
       script: script([slide("一枚目"), slide("直した二枚目"), slide("直した三枚目")]),
+      voiceKey,
       openEngine: again.openEngine,
     });
     expect(again.texts).toEqual(["直した二枚目", "直した三枚目"]);
@@ -121,26 +116,26 @@ describe("buildAudio", () => {
 
   test(".wav がない・.json が読めない・キーが違うときは作り直す", async () => {
     const s = script([slide("一枚目"), slide("二枚目"), slide("三枚目")]);
-    await buildAudio({ workDir: dir, script: s, openEngine: stubEngine().openEngine });
+    await buildAudio({ workDir: dir, script: s, voiceKey, openEngine: stubEngine().openEngine });
     await rm(join(dir, "audio", "001.wav"));
     await writeFile(join(dir, "audio", "002.json"), "{broken");
     await writeFile(join(dir, "audio", "003.json"), JSON.stringify({ key: "other", duration: 1 }));
     const again = stubEngine();
-    await buildAudio({ workDir: dir, script: s, openEngine: again.openEngine });
+    await buildAudio({ workDir: dir, script: s, voiceKey, openEngine: again.openEngine });
     expect(again.texts).toEqual(["一枚目", "二枚目", "三枚目"]);
   });
 
   test("合成に失敗したら、そのスライドの .json は前のままで、書きかけのファイルを残さない", async () => {
     const before = script([slide("一枚目"), slide("二枚目")]);
-    await buildAudio({ workDir: dir, script: before, openEngine: stubEngine().openEngine });
+    await buildAudio({ workDir: dir, script: before, voiceKey, openEngine: stubEngine().openEngine });
     const oldJson = await readFile(join(dir, "audio", "002.json"), "utf8");
     const after = script([slide("一枚目"), slide("直した二枚目")]);
     const failing = stubEngine({ fail: "直した二枚目" });
-    await expect(buildAudio({ workDir: dir, script: after, openEngine: failing.openEngine })).rejects.toThrow("HTTP 500");
+    await expect(buildAudio({ workDir: dir, script: after, voiceKey, openEngine: failing.openEngine })).rejects.toThrow("HTTP 500");
     expect((await readdir(join(dir, "audio"))).sort()).toEqual(["001.json", "001.wav", "002.json", "002.wav"]);
     expect(await readFile(join(dir, "audio", "002.json"), "utf8")).toBe(oldJson);
     const retry = stubEngine();
-    await buildAudio({ workDir: dir, script: after, openEngine: retry.openEngine });
+    await buildAudio({ workDir: dir, script: after, voiceKey, openEngine: retry.openEngine });
     expect(retry.texts).toEqual(["直した二枚目"]);
   });
 
@@ -148,7 +143,7 @@ describe("buildAudio", () => {
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, "audio"), "not a dir");
     await expect(
-      buildAudio({ workDir: dir, script: script([slide("一枚目")]), openEngine: stubEngine().openEngine }),
+      buildAudio({ workDir: dir, script: script([slide("一枚目")]), voiceKey, openEngine: stubEngine().openEngine }),
     ).rejects.toThrow();
   });
 });

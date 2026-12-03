@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { makeWav } from "./test-wav.js";
-import { wavDuration } from "./wav.js";
+import { pcmToWav, wavDuration } from "./wav.js";
 
 describe("wavDuration", () => {
   test("fmt のバイトレートと data の大きさから長さを求める", () => {
@@ -38,5 +38,15 @@ describe("wavDuration", () => {
     expect(wavDuration(good.subarray(0, 36))).toBeUndefined();
     expect(wavDuration(noFmt)).toBeUndefined();
     expect(wavDuration(zeroRate)).toBeUndefined();
+  });
+});
+
+describe("pcmToWav", () => {
+  test("16 bit・1チャンネルの PCM に 44 バイトのヘッダーを付け、テスト用の WAV と同じバイト列にする", () => {
+    const pcm = new Uint8Array(24000 * 2 * 1.5);
+    const wav = pcmToWav(pcm, 24000);
+    expect(wav.length).toBe(44 + pcm.length);
+    expect(Buffer.from(wav).equals(Buffer.from(makeWav({ sampleRate: 24000, channels: 1, bitsPerSample: 16, seconds: 1.5 })))).toBe(true);
+    expect(wavDuration(wav)).toBe(1.5);
   });
 });

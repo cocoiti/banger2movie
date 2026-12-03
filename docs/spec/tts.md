@@ -49,7 +49,7 @@
 
 #### モデル
 
-- 使うモデルは、`script.yaml` の `voice.model` → 設定の `geminiModel`（[cli.md](cli.md) の「設定」）→ 既定 `gemini-2.5-flash-preview-tts` の順に、最初にあるもの。
+- 使うモデルは、`script.yaml` の `voice.model` → 設定の `geminiModel`（[cli.md](cli.md) の「設定」）→ 既定 `gemini-3.8-flash-tts` の順に、最初にあるもの。既定の値は Google の公式の文書で確かめたもの（確かめた日と出典は docs/adr/2026-12-03-gemini-tts-engine.md）。
 
 #### 呼び方
 
@@ -61,8 +61,10 @@
 
 #### 音声の読み取り
 
-- 応答の `candidates[0].content.parts[]` のうち `inlineData` を持つものの `data`（base64）を、PCM（16 bit・リトルエンディアン・1チャンネル）として読む。サンプリング周波数は `inlineData.mimeType`（例 `audio/L16;codec=pcm;rate=24000`）の `rate`、なければ 24000。
-- PCM に 44 バイトの RIFF/WAV のヘッダーを付けて `audio/<番号>.wav` にする。長さは「音声のキャッシュ」と同じく WAV のヘッダーから求める。
+- 応答の `candidates[0].content.parts[]` のうち `inlineData` を持つものの `data`（base64）を読む。
+- `inlineData.mimeType` が `audio/wav`（または `audio/x-wav`）のときは、読んだバイト列をそのまま `audio/<番号>.wav` にする（モデルによっては既定で RIFF/WAV を返すため）。
+- ほかのときは PCM（16 bit・リトルエンディアン・1チャンネル）として読む。サンプリング周波数は `inlineData.mimeType`（例 `audio/L16;codec=pcm;rate=24000`）の `rate`（正の整数）、なければ 24000。PCM に 44 バイトの RIFF/WAV のヘッダーを付けて `audio/<番号>.wav` にする。
+- 長さは「音声のキャッシュ」と同じく WAV のヘッダーから求める。WAV として読めないときは、下の音声がないときと同じ誤りにする。
 - 応答に `inlineData` がない（`finishReason` が `SAFETY`・`OTHER` などのとき）、PCM が 0 バイト、`data` が base64 として読めないときは、再試行せずに終了コード 1、`error.code` が `tts-failed` で終わる。`error.message` は `Gemini から音声が返りませんでした（スライド <番号>、finishReason: <値、なければ なし>）`。
 
 #### 再試行
@@ -131,7 +133,7 @@
 - **TTS-018**: 2枚の `script.yaml` を `render` したとき、模したエンジンへの話者の一覧の要求は1回だけになる
 - **TTS-019**: 話者の一覧にない `voice.speaker` のとき、標準エラーに、模したエンジンの各話者が `<話者の名前>（<スタイルの名前>、…）` の形の1行で出る（例 `ずんだもん（ノーマル、あまあま）`）
 - **TTS-020**: 一度 `render` した作業フォルダで2枚目の台本を直し、模したエンジンが合成の要求に 500 を返すとき、`render` は終了コード 1 になり、`audio/` には `001`・`002` の `.wav` と `.json` 以外のファイルが残らず、`audio/002.json` の `key` は前のままになる。そのあと模したエンジンを直して `render` すると、合成の要求は2枚目の分の1回になる
-- **TTS-021**: `voice.engine: gemini`・`voice.speaker: Puck`・`voice.instruction: 明るく` の2枚の `script.yaml` を、ダミーの `GEMINI_API_KEY` と模した Gemini（`BANGER2MOVIE_GEMINI_API_URL` で指す）で `render` したとき、`audio/001.wav`・`audio/002.wav` と、`key` と `duration` を持つ `.json` ができ、模した Gemini に `POST /v1beta/models/gemini-2.5-flash-preview-tts:generateContent` が2回届き、本文の `voiceName` が `Puck`、送る文に各スライドの台本と `明るく` が入る
+- **TTS-021**: `voice.engine: gemini`・`voice.speaker: Puck`・`voice.instruction: 明るく` の2枚の `script.yaml` を、ダミーの `GEMINI_API_KEY` と模した Gemini（`BANGER2MOVIE_GEMINI_API_URL` で指す）で `render` したとき、`audio/001.wav`・`audio/002.wav` と、`key` と `duration` を持つ `.json` ができ、模した Gemini に `POST /v1beta/models/gemini-3.8-flash-tts:generateContent` が2回届き、本文の `voiceName` が `Puck`、送る文に各スライドの台本と `明るく` が入る
 - **TTS-022**: 模した Gemini が `mimeType` `audio/L16;codec=pcm;rate=24000` で 1.5 秒分の PCM を返すとき、`audio/<番号>.wav` を ffprobe で見るとサンプリング周波数が 24000 Hz・1チャンネルで、`.json` の `duration` が `1.5` になり、`video.mp4` の長さが音声の長さと `pause` の合計と 0.2 秒以内で一致する
 - **TTS-023**: `voice.engine: gemini` で `voice.speed: 1.2` のとき、模した Gemini に届く送る文に `1.2` を含む速さの指定が入る。`voice.speed` が `1.0` のとき、または省いたときは、速さの指定が入らない
 - **TTS-024**: `voice.engine` を省いた `script.yaml` を、模した VOICEVOX と模した Gemini の両方を向けて `render` したとき、模した Gemini への要求が0回で、模した VOICEVOX に合成の要求が届く
@@ -147,4 +149,4 @@
 - **TTS-034**: 模した Gemini が、`inlineData` のない応答（`finishReason: SAFETY`）、base64 でない `data`、0 バイトの `data` を返すとき、それぞれ要求が1回で、終了コード 1、`error.code` が `tts-failed` になる。1つ目は `error.message` に `SAFETY` が入る
 - **TTS-035**: `voice.engine: gemini` で `BANGER2MOVIE_GEMINI_API_URL` がつながらない先のとき、終了コード 1、`error.code` が `tts-unavailable` になり、`error.message` に接続先が入り、キーの値が入らない
 - **TTS-036**: `voice.engine: gemini` で `voice.speaker: ずんだもん` のとき、模した Gemini への要求が0回で、終了コード 1、`error.code` が `speaker-not-found` になり、標準エラーに `Kore` と `Puck` がそれぞれ1行で出る
-- **TTS-037**: `voice.engine: gemini` で `voice.model` を省き、設定がないとき、模した Gemini に届く path のモデルが `gemini-2.5-flash-preview-tts` になる。`config set geminiModel m-config` のあとは `m-config`、さらに `voice.model: m-script` を書くと `m-script` になる
+- **TTS-037**: `voice.engine: gemini` で `voice.model` を省き、設定がないとき、模した Gemini に届く path のモデルが `gemini-3.8-flash-tts` になる。`config set geminiModel m-config` のあとは `m-config`、さらに `voice.model: m-script` を書くと `m-script` になる

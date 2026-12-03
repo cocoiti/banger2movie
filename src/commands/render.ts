@@ -4,7 +4,8 @@ import { writeFileAtomic } from "../files.js";
 import { loadScript } from "../script.js";
 import { resolveTarget } from "../target.js";
 import { buildAudio, type SlideAudio } from "../tts/audio.js";
-import { formatSpeakers, openEngine, SpeakerNotFoundError, type TtsEngine } from "../tts/engine.js";
+import { engineCredit, formatSpeakers, openEngine, SpeakerNotFoundError, voiceKeyParts, type TtsEngine } from "../tts/engine.js";
+import { GEMINI_API_KEY_ENV } from "../tts/gemini.js";
 import { buildVideo, roundDuration, videoSlides } from "../video/assemble.js";
 import { DESCRIPTION_FILE, descriptionText } from "../video/description.js";
 import { FFMPEG_PATH_ENV, resolveFfmpeg } from "../video/ffmpeg.js";
@@ -18,6 +19,7 @@ export const renderCommand: Command = {
   optionHelp: [
     "<target>  作業フォルダか script.yaml のパス",
     "VOICEVOX の接続先は環境変数 VOICEVOX_URL、なければ設定の voicevoxUrl（既定 http://127.0.0.1:50021）",
+    `Gemini（voice.engine: gemini）の API キーは環境変数 ${GEMINI_API_KEY_ENV} だけから読む。モデルは voice.model、なければ設定の geminiModel`,
     `ffmpeg は環境変数 ${FFMPEG_PATH_ENV}、なければ PATH の ffmpeg を使う`,
   ],
   options: {},
@@ -30,15 +32,14 @@ export const renderCommand: Command = {
     }
     const ffmpeg = await resolveFfmpeg(io.env);
 
-    // エンジンは開くだけではつながない。合成とクレジットで同じものを使う。
-    let engine: Promise<TtsEngine> | undefined;
-    const getEngine = () => (engine ??= openEngine(script.voice, io.env));
+    // エンジンは合成が要るスライドがあるときだけ開く（Gemini の API キーもそのときだけ確かめる）。
     let audio: SlideAudio[];
     try {
       audio = await buildAudio({
         workDir,
         script,
-        openEngine: getEngine,
+        voiceKey: await voiceKeyParts(script.voice, io.env),
+        openEngine: (): Promise<TtsEngine> => openEngine(script.voice, { env: io.env, stderr: (text) => io.stderr(text) }),
         onSlide: (slide) => {
           const path = relative(workDir, slide.wav);
           out.info(slide.cached ? `作ってある音声を使います: ${path}` : `音声を作りました: ${path}（${slide.duration} 秒）`);
@@ -47,12 +48,12 @@ export const renderCommand: Command = {
     } catch (error) {
       if (error instanceof SpeakerNotFoundError) {
         // 使える話者は --json のときも人の目に触れるよう標準エラーに出す。
-        io.stderr(`${[error.message, "使える話者:", ...formatSpeakers(error.speakers)].join("\n")}\n`);
+        io.stderr(`${[error.message, error.heading, ...formatSpeakers(error.speakers)].join("\n")}\n`);
         throw new CliError(error.code, error.message, error.exitCode, { reported: true });
       }
       throw error;
     }
-    const credit = (await getEngine()).credit(script.voice);
+    const credit = engineCredit(script.voice);
 
     const slides = videoSlides(script, audio);
     out.info("動画を組み立てています");

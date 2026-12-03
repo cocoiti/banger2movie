@@ -33,3 +33,34 @@ export function wavDuration(bytes: Uint8Array): number | undefined {
 function ascii(bytes: Uint8Array, offset: number): string {
   return String.fromCharCode(...bytes.subarray(offset, offset + 4));
 }
+
+/**
+ * 16 bit・リトルエンディアン・1チャンネルの PCM に 44 バイトの RIFF/WAV のヘッダーを付ける。
+ * @param pcm ヘッダーのない PCM のバイト列
+ * @param sampleRate サンプリング周波数（Hz）
+ */
+export function pcmToWav(pcm: Uint8Array, sampleRate: number): Uint8Array {
+  const channels = 1;
+  const bitsPerSample = 16;
+  const blockAlign = (channels * bitsPerSample) / 8;
+  const bytes = new Uint8Array(44 + pcm.length);
+  const view = new DataView(bytes.buffer);
+  const text = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i += 1) bytes[offset + i] = value.charCodeAt(i);
+  };
+  text(0, "RIFF");
+  view.setUint32(4, 36 + pcm.length, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, channels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * blockAlign, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  text(36, "data");
+  view.setUint32(40, pcm.length, true);
+  bytes.set(pcm, 44);
+  return bytes;
+}

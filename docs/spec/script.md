@@ -34,7 +34,7 @@ voice:
   style: ノーマル                             # 話者のスタイル（voicevox だけ）
   speed: 1.0                                # 話す速さ
   # instruction: 明るく、少しゆっくり         # 話し方の指示（gemini だけ）
-  # model: gemini-2.5-flash-preview-tts     # Gemini のモデル（gemini だけ）
+  # model: gemini-3.8-flash-tts             # Gemini のモデル（gemini だけ）
 slides:
   - image: slides/001.png                   # script.yaml からの相対パス
     text: |                                 # 元のテキスト（参考。render は使わない）

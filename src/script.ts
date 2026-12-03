@@ -40,9 +40,32 @@ export interface Script {
     local: boolean;
   };
   video: { width: number; height: number; fps: number };
-  voice: { engine: string; speaker: string; style: string; speed: number };
+  voice: Voice;
   slides: Slide[];
 }
+
+/** VOICEVOX の声の設定（既定値を埋めたもの）。 */
+export interface VoicevoxVoice {
+  engine: "voicevox";
+  speaker: string;
+  style: string;
+  speed: number;
+}
+
+/** Gemini の声の設定（既定値を埋めたもの）。 */
+export interface GeminiVoice {
+  engine: "gemini";
+  /** 声の名前。 */
+  speaker: string;
+  speed: number;
+  /** 話し方の指示。空文字なら指示なし（空白だけのものも空文字にそろえる）。 */
+  instruction: string;
+  /** `voice.model`。省いたときは undefined（設定と既定で埋めるのは docs/spec/tts.md の「モデル」）。 */
+  model: string | undefined;
+}
+
+/** 声の設定。`engine` で形が決まる。 */
+export type Voice = VoicevoxVoice | GeminiVoice;
 
 export interface ScriptValidation {
   /** 誤りの一覧。空なら誤りはない。 */
@@ -54,12 +77,21 @@ export interface ScriptValidation {
 }
 
 /** 使える読み上げのエンジン（docs/spec/tts.md の「用語」）。 */
-export const TTS_ENGINES = ["voicevox"] as const;
+export const TTS_ENGINES = ["voicevox", "gemini"] as const;
+export type TtsEngineName = (typeof TTS_ENGINES)[number];
+
+export function isTtsEngineName(name: string): name is TtsEngineName {
+  return (TTS_ENGINES as readonly string[]).includes(name);
+}
+
+/** `voice.instruction` の長さの上限（コードポイントで数える）。 */
+export const INSTRUCTION_MAX_LENGTH = 500;
 
 export const DEFAULTS = {
   lang: "ja",
   video: { width: 1920, height: 1080, fps: 30 },
   voice: { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1.0 },
+  geminiVoice: { engine: "gemini", speaker: "Kore", speed: 1.0 },
   pause: 0.5,
   skip: false,
   local: false,
@@ -68,7 +100,12 @@ export const DEFAULTS = {
 const ROOT_KEYS = ["version", "source", "video", "voice", "slides"];
 const SOURCE_KEYS = ["url", "user", "slug", "version", "title", "author", "lang", "local"];
 const VIDEO_KEYS = ["width", "height", "fps"];
-const VOICE_KEYS = ["engine", "speaker", "style", "speed"];
+const VOICE_KEYS = ["engine", "speaker", "style", "speed", "instruction", "model"];
+/** エンジンごとに書ける項目（docs/spec/script.md の「項目の決まり」）。ほかのエンジンの項目は誤り。 */
+const ENGINE_ONLY_KEYS: Record<TtsEngineName, readonly string[]> = {
+  voicevox: ["style"],
+  gemini: ["instruction", "model"],
+};
 const SLIDE_KEYS = ["image", "text", "notes", "narration", "pause", "skip"];
 
 const ROOT = "$";
@@ -303,19 +340,57 @@ function checkVoice(voice: Record<string, unknown> | undefined, c: Checker): Scr
   const v = voice ?? {};
   const path = "voice";
   if (voice !== undefined) c.unknownKeys(voice, path, VOICE_KEYS);
-  let engine = c.string(v, "engine", path);
-  if (engine !== undefined && !(TTS_ENGINES as readonly string[]).includes(engine)) {
-    c.add("voice.engine", `使えるエンジン: ${TTS_ENGINES.join(", ")}`);
-    engine = undefined;
+  const written = c.string(v, "engine", path);
+  let engine: TtsEngineName = DEFAULTS.voice.engine;
+  let engineKnown = true;
+  if (written !== undefined) {
+    if (isTtsEngineName(written)) engine = written;
+    else {
+      c.add("voice.engine", `使えるエンジン: ${TTS_ENGINES.join(", ")}`);
+      engineKnown = false;
+    }
+  } else if (Object.hasOwn(v, "engine")) {
+    engineKnown = false;
   }
-  return {
-    engine: engine ?? DEFAULTS.voice.engine,
-    speaker: c.string(v, "speaker", path, { nonEmpty: true }) ?? DEFAULTS.voice.speaker,
-    style: c.string(v, "style", path, { nonEmpty: true }) ?? DEFAULTS.voice.style,
-    speed:
-      c.number(v, "speed", path, { label: "0.5 以上 2.0 以下の数", test: (n) => n >= 0.5 && n <= 2 }) ??
-      DEFAULTS.voice.speed,
+  // エンジンが分からないときは、どの項目が合わないかも分からないので確かめない。
+  const allowed = (key: string): boolean => {
+    const owner = TTS_ENGINES.find((name) => ENGINE_ONLY_KEYS[name].includes(key));
+    if (owner === undefined || owner === engine || !engineKnown || !Object.hasOwn(v, key)) return true;
+    c.add(`voice.${key}`, `${engine} では指定できません`);
+    return false;
   };
+  const speed =
+    c.number(v, "speed", path, { label: "0.5 以上 2.0 以下の数", test: (n) => n >= 0.5 && n <= 2 }) ?? DEFAULTS.voice.speed;
+  if (engine === "gemini") {
+    allowed("style");
+    return {
+      engine,
+      speaker: c.string(v, "speaker", path, { nonEmpty: true }) ?? DEFAULTS.geminiVoice.speaker,
+      speed,
+      instruction: checkInstruction(v, c),
+      model: c.string(v, "model", path, { nonEmpty: true }),
+    };
+  }
+  if (allowed("instruction")) checkInstruction(v, c);
+  if (allowed("model")) c.string(v, "model", path, { nonEmpty: true });
+  return {
+    engine,
+    speaker: c.string(v, "speaker", path, { nonEmpty: true }) ?? DEFAULTS.voice.speaker,
+    style: (allowed("style") ? c.string(v, "style", path, { nonEmpty: true }) : undefined) ?? DEFAULTS.voice.style,
+    speed,
+  };
+}
+
+/** `voice.instruction` を読む。空文字・空白だけは指示なし（空文字）にそろえる。 */
+function checkInstruction(voice: Record<string, unknown>, c: Checker): string {
+  const instruction = c.string(voice, "instruction", "voice");
+  if (instruction === undefined || instruction.trim() === "") return "";
+  const length = [...instruction].length;
+  if (length > INSTRUCTION_MAX_LENGTH) {
+    c.add("voice.instruction", `${INSTRUCTION_MAX_LENGTH} 文字以下にしてください（${length}）`);
+    return "";
+  }
+  return instruction;
 }
 
 async function checkSlides(data: Record<string, unknown>, workDir: string, c: Checker): Promise<Slide[]> {

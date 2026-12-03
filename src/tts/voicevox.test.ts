@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { CliError } from "../errors.js";
-import { SpeakerNotFoundError, formatSpeakers, type Voice } from "./engine.js";
+import type { VoicevoxVoice } from "../script.js";
+import { SpeakerNotFoundError, formatSpeakers } from "./engine.js";
 import { startFakeVoicevox, synthesisCount, type FakeVoicevox } from "./test-voicevox.js";
 import {
   createVoicevoxEngine,
@@ -12,9 +13,10 @@ import {
   VOICEVOX_DEFAULT_URL,
   VOICEVOX_DOCKER_EXAMPLE,
   VOICEVOX_TIMEOUT_MS,
+  voicevoxCredit,
 } from "./voicevox.js";
 
-const voice: Voice = { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1.2 };
+const voice: VoicevoxVoice = { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1.2 };
 
 let fake: FakeVoicevox;
 
@@ -47,7 +49,7 @@ async function closedUrl(): Promise<string> {
 describe("createVoicevoxEngine", () => {
   test("話者の一覧の ID と速さで audio_query・synthesis を呼び、WAV と長さを返す", async () => {
     const engine = createVoicevoxEngine({ url: fake.url });
-    const speech = await engine.synthesize("こんにちは", voice);
+    const speech = await engine.synthesize("こんにちは", voice, 1);
     expect(speech.duration).toBe(0.5);
     expect(fake.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
       "GET /speakers",
@@ -63,8 +65,8 @@ describe("createVoicevoxEngine", () => {
 
   test("話者の一覧は1回だけ取る", async () => {
     const engine = createVoicevoxEngine({ url: fake.url });
-    await engine.synthesize("a", voice);
-    await engine.synthesize("b", voice);
+    await engine.synthesize("a", voice, 1);
+    await engine.synthesize("b", voice, 1);
     expect(await engine.speakers()).toEqual([
       { name: "四国めたん", styles: ["ノーマル"] },
       { name: "ずんだもん", styles: ["あまあま", "ノーマル"] },
@@ -74,7 +76,7 @@ describe("createVoicevoxEngine", () => {
 
   test("話者かスタイルが一覧にないときは合成を頼まずに speaker-not-found", async () => {
     for (const wrong of [{ ...voice, speaker: "いない" }, { ...voice, style: "ないスタイル" }]) {
-      const error = await errorOf(createVoicevoxEngine({ url: fake.url }).synthesize("a", wrong));
+      const error = await errorOf(createVoicevoxEngine({ url: fake.url }).synthesize("a", wrong, 1));
       expect(error).toBeInstanceOf(SpeakerNotFoundError);
       expect(error.code).toBe("speaker-not-found");
       expect(formatSpeakers((error as SpeakerNotFoundError).speakers)).toEqual([
@@ -87,7 +89,7 @@ describe("createVoicevoxEngine", () => {
 
   test("つながらないときは tts-unavailable で、起動の例と接続先を入れる", async () => {
     const url = await closedUrl();
-    const error = await errorOf(createVoicevoxEngine({ url }).synthesize("a", voice));
+    const error = await errorOf(createVoicevoxEngine({ url }).synthesize("a", voice, 1));
     expect(error.code).toBe("tts-unavailable");
     expect(error.exitCode).toBe(1);
     expect(error.message).toContain(`接続先: ${url}`);
@@ -95,13 +97,13 @@ describe("createVoicevoxEngine", () => {
   });
 
   test("URL として読めないときも tts-unavailable", async () => {
-    const error = await errorOf(createVoicevoxEngine({ url: "not a url" }).synthesize("a", voice));
+    const error = await errorOf(createVoicevoxEngine({ url: "not a url" }).synthesize("a", voice, 1));
     expect(error.code).toBe("tts-unavailable");
   });
 
   test("要求がタイムアウトしたら tts-unavailable", async () => {
     fake.hang = true;
-    const error = await errorOf(createVoicevoxEngine({ url: fake.url, timeoutMs: 50 }).synthesize("a", voice));
+    const error = await errorOf(createVoicevoxEngine({ url: fake.url, timeoutMs: 50 }).synthesize("a", voice, 1));
     expect(error.code).toBe("tts-unavailable");
   });
 
@@ -115,7 +117,7 @@ describe("createVoicevoxEngine", () => {
         res.statusCode = status;
         res.end("error");
       };
-      const error = await errorOf(createVoicevoxEngine({ url: fake.url }).synthesize("a", voice));
+      const error = await errorOf(createVoicevoxEngine({ url: fake.url }).synthesize("a", voice, 1));
       expect(error.code).toBe("tts-failed");
       expect(error.message).toContain(String(status));
     }
@@ -123,20 +125,20 @@ describe("createVoicevoxEngine", () => {
 
   test("WAV として読めない音声は tts-failed", async () => {
     fake.synthesis = (res) => res.end("<html>not a wav</html>");
-    const error = await errorOf(createVoicevoxEngine({ url: fake.url }).synthesize("a", voice));
+    const error = await errorOf(createVoicevoxEngine({ url: fake.url }).synthesize("a", voice, 1));
     expect(error.code).toBe("tts-failed");
   });
 
   test("話者の一覧の形が違うときは tts-failed", async () => {
     for (const body of ["not json", JSON.stringify({}), JSON.stringify([{ name: "x", styles: [{ name: "y" }] }])]) {
       fake.speakersBody = body;
-      const error = await errorOf(createVoicevoxEngine({ url: fake.url }).synthesize("a", voice));
+      const error = await errorOf(createVoicevoxEngine({ url: fake.url }).synthesize("a", voice, 1));
       expect(error.code, body).toBe("tts-failed");
     }
   });
 
   test("クレジットは VOICEVOX:<話者の名前>", () => {
-    expect(createVoicevoxEngine({ url: fake.url }).credit(voice)).toBe("VOICEVOX:ずんだもん");
+    expect(voicevoxCredit(voice)).toBe("VOICEVOX:ずんだもん");
   });
 });
 

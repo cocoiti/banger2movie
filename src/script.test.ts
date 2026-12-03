@@ -100,6 +100,33 @@ slides:
     expect(result.script?.slides[1]).toMatchObject({ pause: 10, skip: false });
   });
 
+  test("gemini では style を持たず、指示・モデル・声の名前を読み、声の名前の既定は Kore", async () => {
+    const minimal = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: gemini\n`), dir);
+    expect(minimal.errors).toEqual([]);
+    expect(minimal.script?.voice).toEqual({ engine: "gemini", speaker: "Kore", speed: 1, instruction: "", model: undefined });
+    const full = `voice:\n  engine: gemini\n  speaker: Puck\n  speed: 1.2\n  instruction: 明るく\n  model: m-script\n`;
+    const result = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}${full}`), dir);
+    expect(result.script?.voice).toEqual({ engine: "gemini", speaker: "Puck", speed: 1.2, instruction: "明るく", model: "m-script" });
+  });
+
+  test("gemini の指示は空文字・空白だけなら指示なしにそろえ、500 文字（コードポイント）までは認める", async () => {
+    for (const [instruction, expected] of [
+      ['""', ""],
+      ['"  "', ""],
+      ["𩸽".repeat(500), "𩸽".repeat(500)],
+    ] as const) {
+      const text = script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: gemini\n  instruction: ${instruction}\n`);
+      const result = await validateScript(text, dir);
+      expect(result.errors).toEqual([]);
+      expect(result.script?.voice).toMatchObject({ instruction: expected });
+    }
+  });
+
+  test("エンジンの名前が使えないときは、エンジンに合わない項目の誤りを重ねない", async () => {
+    const text = script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: nope\n  style: ノーマル\n  model: m\n`);
+    expect((await validateScript(text, dir)).errors).toEqual([{ path: "voice.engine", message: "使えるエンジン: voicevox, gemini" }]);
+  });
+
   test("複数の誤りをそれぞれの場所で一度に返す", async () => {
     const text = `version: 2
 ${SOURCE}voice:
@@ -208,7 +235,13 @@ slides:
     ["video:\n  fps: \"30\"\n", "video.fps", '整数にしてください（"30"）'],
     ["voice:\n  speed: 0.4\n", "voice.speed", "0.5 以上 2.0 以下の数にしてください（0.4）"],
     ["voice:\n  speed: .nan\n", "voice.speed", "0.5 以上 2.0 以下の数にしてください（NaN）"],
-    ["voice:\n  engine: say\n", "voice.engine", "使えるエンジン: voicevox"],
+    ["voice:\n  engine: say\n", "voice.engine", "使えるエンジン: voicevox, gemini"],
+    ["voice:\n  engine: gemini\n  style: ノーマル\n", "voice.style", "gemini では指定できません"],
+    ["voice:\n  instruction: 明るく\n", "voice.instruction", "voicevox では指定できません"],
+    ["voice:\n  engine: voicevox\n  model: m\n", "voice.model", "voicevox では指定できません"],
+    ["voice:\n  engine: gemini\n  model: \"\"\n", "voice.model", '空でない文字列にしてください（""）'],
+    ["voice:\n  engine: gemini\n  instruction: 1\n", "voice.instruction", "文字列にしてください（1）"],
+    [`voice:\n  engine: gemini\n  instruction: ${"あ".repeat(501)}\n`, "voice.instruction", "500 文字以下にしてください（501）"],
     ["voice:\n  speaker: \" \"\n", "voice.speaker", '空でない文字列にしてください（" "）'],
     ["voice:\n  style: 1\n", "voice.style", "空でない文字列にしてください（1）"],
     ["voice:\n  pitch: 1\n", "voice.pitch", "知らない項目です"],

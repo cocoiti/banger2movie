@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { configPath, readConfig, resolveUsername, writeConfigValue } from "./config.js";
+import { configPath, isConfigKey, readConfig, resolveUsername, writeConfigValue } from "./config.js";
 import { CliError } from "./errors.js";
 
 let dir: string;
@@ -53,6 +53,13 @@ describe("readConfig と writeConfigValue", () => {
     await writeConfigValue(path, "username", "alice");
     await writeConfigValue(path, "voicevoxUrl", "http://127.0.0.1:50999");
     expect(await readConfig(path)).toEqual({ username: "alice", voicevoxUrl: "http://127.0.0.1:50999" });
+  });
+
+  test("geminiModel も書いて読み戻せ、API キーの設定のキーはない", async () => {
+    const path = join(dir, "config.yaml");
+    await writeConfigValue(path, "geminiModel", "m-config");
+    expect(await readConfig(path)).toEqual({ geminiModel: "m-config" });
+    expect(isConfigKey("geminiApiKey")).toBe(false);
   });
 
   test("空のファイルは空の設定として扱う", async () => {

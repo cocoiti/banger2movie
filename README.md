@@ -12,7 +12,7 @@ This README has two parts: [For humans](#for-humans) (what you do and decide) an
 2. The agent fetches it, writes the narration, and renders `video.mp4` and `description.txt`.
 3. You check the video, and decide whether it may be uploaded to YouTube.
 
-You never need an LLM API key: the agent writes the narration itself.
+You never need an LLM API key for the narration: the agent writes it itself. (A Gemini API key is needed only if you choose the optional Gemini text-to-speech.)
 
 ### Requirements
 
@@ -78,7 +78,7 @@ banger2movie render out/<user>-<slug>                 # video.mp4 and descriptio
 banger2movie upload out/<user>-<slug>                 # asks first; private by default
 ```
 
-`banger2movie <command> --help` shows the options. Settings are read with `banger2movie config get <key>` and written with `config set <key> <value>` (`username`, `voicevoxUrl`).
+`banger2movie <command> --help` shows the options. Settings are read with `banger2movie config get <key>` and written with `config set <key> <value>` (`username`, `voicevoxUrl`, `geminiModel`). API keys are never stored in the config.
 
 ### Setup details
 
@@ -97,6 +97,10 @@ banger2movie config set voicevoxUrl http://127.0.0.1:50021
 ```
 
 Audio for each slide is cached in `audio/` of the working folder; only slides whose narration or voice settings changed are synthesized again.
+
+#### Text-to-speech (Gemini, optional)
+
+Instead of VOICEVOX, you can use Google's Gemini API text-to-speech by setting `voice.engine: gemini` in `script.yaml` (or `banger2movie fetch ... --engine gemini [--speaker <voice>]` for the draft). `voice.speaker` is a Gemini voice name (default `Kore`), `voice.instruction` is an optional style instruction, and `voice.model` (or `config set geminiModel <model>`) changes the model. The API key is read only from the `GEMINI_API_KEY` environment variable. Calls to the Gemini API may be billed and are subject to Google's terms; the credit `読み上げ: Google Gemini TTS` is written to `description.txt`.
 
 #### Video (ffmpeg)
 
