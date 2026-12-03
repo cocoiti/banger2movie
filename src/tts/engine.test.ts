@@ -1,0 +1,39 @@
+import { describe, expect, test } from "vitest";
+import { DEFAULTS, type GeminiVoice, type VoicevoxVoice } from "../script.js";
+import { engineCredit, formatSpeakers, openEngine, voiceKeyParts } from "./engine.js";
+
+const voicevox: VoicevoxVoice = { ...DEFAULTS.voice };
+const gemini: GeminiVoice = { engine: "gemini", speaker: "Kore", speed: 1, instruction: "", model: "m" };
+
+describe("voiceKeyParts", () => {
+  test("voicevox はエンジン・話者・スタイル・速さの順（前と同じ並び）", async () => {
+    expect(await voiceKeyParts(voicevox, {})).toEqual(["voicevox", "ずんだもん", "ノーマル", 1]);
+  });
+
+  test("gemini は API キーがなくても作れる", async () => {
+    expect(await voiceKeyParts(gemini, {})).toEqual(["gemini", "m", "Kore", "", 1]);
+  });
+});
+
+describe("engineCredit", () => {
+  test("エンジンごとの文言で、エンジンを開かない", () => {
+    expect(engineCredit(voicevox)).toBe("VOICEVOX:ずんだもん");
+    expect(engineCredit({ ...voicevox, speaker: "四国めたん" })).toBe("VOICEVOX:四国めたん");
+    expect(engineCredit(gemini)).toBe("読み上げ: Google Gemini TTS");
+  });
+});
+
+describe("formatSpeakers", () => {
+  test("スタイルがあれば（）に並べ、なければ名前だけ", () => {
+    expect(formatSpeakers([{ name: "ずんだもん", styles: ["ノーマル", "あまあま"] }, { name: "Kore", styles: [] }])).toEqual([
+      "ずんだもん（ノーマル、あまあま）",
+      "Kore",
+    ]);
+  });
+});
+
+describe("openEngine", () => {
+  test("gemini は API キーがなければ開かない", async () => {
+    await expect(openEngine(gemini, { env: {}, stderr: () => undefined })).rejects.toMatchObject({ code: "gemini-api-key-missing" });
+  });
+});

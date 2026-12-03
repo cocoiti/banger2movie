@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Document, isScalar, Scalar, visit } from "yaml";
-import { DEFAULTS } from "../script.js";
+import { DEFAULTS, type TtsEngineName } from "../script.js";
 import type { DeckStop } from "./deck-text.js";
 
 /** 資料の情報（source/page.json。docs/spec/fetch.md の「資料の情報」）。 */
@@ -56,8 +56,20 @@ export function slideImagePath(index: number): string {
   return `${SLIDES_DIR}/${slideFileName(index)}`;
 }
 
+/** 下書きの `voice`（書く項目と順）。 */
+export type DraftVoice = Readonly<Record<string, string | number>>;
+
+/**
+ * fetch の `--engine`・`--speaker` から下書きの `voice` を決める（docs/spec/script.md の「fetch が作る下書き」）。
+ * `gemini` では `style` を書かず、`voicevox` では `--speaker` だけを差し替える。
+ */
+export function draftVoice(engine: TtsEngineName | undefined, speaker: string | undefined): DraftVoice {
+  if (engine === "gemini") return { ...DEFAULTS.geminiVoice, ...(speaker === undefined ? {} : { speaker }) };
+  return { ...DEFAULTS.voice, ...(speaker === undefined ? {} : { speaker }) };
+}
+
 /** fetch が作る script.yaml の下書き（docs/spec/script.md の「fetch が作る下書き」）。 */
-export function formatDraftScript(info: PageInfo, stops: readonly DeckStop[]): string {
+export function formatDraftScript(info: PageInfo, stops: readonly DeckStop[], voice: DraftVoice = draftVoice(undefined, undefined)): string {
   const doc = new Document({
     version: 1,
     source: {
@@ -71,7 +83,7 @@ export function formatDraftScript(info: PageInfo, stops: readonly DeckStop[]): s
       ...(info.local === true ? { local: true } : {}),
     },
     video: { ...DEFAULTS.video },
-    voice: { ...DEFAULTS.voice },
+    voice: { ...voice },
     slides: stops.map((stop, index) => ({
       image: slideImagePath(index),
       text: stop.text,

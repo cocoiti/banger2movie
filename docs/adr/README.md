@@ -68,5 +68,5 @@ related: [docs/spec/video.md, src/render.ts]
 | tts | 1 | [index/tts.md](index/tts.md) |
 | upload | 1 | [index/upload.md](index/upload.md) |
 | video | 1 | [index/video.md](index/video.md) |
-| （置き換え済み・廃止・取り下げ） | 3 | [index/inactive.md](index/inactive.md) |
+| （置き換え済み・廃止・取り下げ） | 4 | [index/inactive.md](index/inactive.md) |
 <!-- adr-index:end -->

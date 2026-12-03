@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { parse } from "yaml";
 import { validateScript } from "../script.js";
-import { formatDraftScript, formatPageJson, slideImagePath, writeSource, type PageInfo } from "./draft.js";
+import { draftVoice, formatDraftScript, formatPageJson, slideImagePath, writeSource, type DraftVoice, type PageInfo } from "./draft.js";
 
 const INFO: PageInfo = {
   url: "https://banger.page/alice/talk/v/2",
@@ -80,6 +80,15 @@ describe("formatDraftScript", () => {
       { image: "slides/002.png", text: "B", notes: "ノート1\nノート2", narration: "", pause: 0.5, skip: false },
       { image: "slides/003.png", text: "", notes: "", narration: "", pause: 0.5, skip: true },
     ]);
+  });
+
+  test("voice は --engine・--speaker から決め、gemini では style を書かない", () => {
+    const voiceOf = (voice: DraftVoice) => parse(formatDraftScript(INFO, STOPS, voice)).voice;
+    expect(voiceOf(draftVoice(undefined, undefined))).toEqual({ engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1 });
+    expect(voiceOf(draftVoice("gemini", undefined))).toEqual({ engine: "gemini", speaker: "Kore", speed: 1 });
+    expect(voiceOf(draftVoice("gemini", "Puck"))).toEqual({ engine: "gemini", speaker: "Puck", speed: 1 });
+    expect(voiceOf(draftVoice("voicevox", "四国めたん"))).toEqual({ engine: "voicevox", speaker: "四国めたん", style: "ノーマル", speed: 1 });
+    expect(formatDraftScript(INFO, STOPS, draftVoice("gemini", undefined))).toContain("speed: 1.0");
   });
 
   test("改行を含む文字列はブロックの形（|）で書き、読み直すと同じになる", () => {

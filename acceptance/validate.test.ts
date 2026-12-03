@@ -263,3 +263,35 @@ ${extra}`;
     }
   });
 });
+
+describe("読み上げのエンジン", () => {
+  async function validateVoice(voice: string): Promise<ValidateJson & { code: number | null }> {
+    await writeImages("001.png");
+    await writeSlides([{ narration: "a" }], `${header}voice:\n${voice}`);
+    const { code, json } = await validateJson();
+    return { ...json, code };
+  }
+
+  test("SCRIPT-014: voice.engine の値と、エンジンに合わない項目・長さの誤りを場所付きで報告する", async () => {
+    expect((await validateVoice("  engine: gemini\n")).errors).toEqual([]);
+
+    const nope = await validateVoice("  engine: nope\n");
+    expect(nope.errors).toContainEqual({ path: "voice.engine", message: "使えるエンジン: voicevox, gemini" });
+
+    const style = await validateVoice("  engine: gemini\n  style: ノーマル\n");
+    expect(style.errors).toContainEqual({ path: "voice.style", message: "gemini では指定できません" });
+
+    for (const engine of ["", "  engine: voicevox\n"]) {
+      for (const key of ["instruction", "model"]) {
+        const { errors } = await validateVoice(`${engine}  ${key}: x\n`);
+        expect(errors, `${engine}${key}`).toContainEqual({ path: `voice.${key}`, message: "voicevox では指定できません" });
+      }
+    }
+
+    expect((await validateVoice('  engine: gemini\n  instruction: ""\n')).errors).toEqual([]);
+    const long = await validateVoice(`  engine: gemini\n  instruction: ${"あ".repeat(501)}\n`);
+    expect(long.errors.map((e) => e.path)).toContain("voice.instruction");
+    const model = await validateVoice('  engine: gemini\n  model: ""\n');
+    expect(model.errors.map((e) => e.path)).toContain("voice.model");
+  });
+});

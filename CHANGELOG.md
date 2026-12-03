@@ -18,5 +18,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A notice and a confirmation when fetching a deck made by someone else.
 - Requires Node.js 22.12 or later.
 - `config` for settings such as `username` and `voicevoxUrl`, and `--json` output with documented exit codes.
+- `render`: Gemini API text-to-speech as an optional engine (`voice.engine: gemini`, `GEMINI_API_KEY`, `voice.instruction`, `voice.model`, `config set geminiModel`), with retries on rate limits and the `読み上げ: Google Gemini TTS` credit. `fetch` gains `--engine` and `--speaker` for the draft `voice`.
 
 [Unreleased]: https://github.com/cocoiti/banger2movie/commits/main

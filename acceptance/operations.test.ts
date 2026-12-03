@@ -135,6 +135,15 @@ describe("秘密を置かない", () => {
   });
 });
 
+describe("キーの形の文字列を置かない", () => {
+  test("OPS-011: 追跡しているファイルに Google の API キーの形の文字列がない", () => {
+    const files = spawnSync("git", ["ls-files", "-z"], { cwd: repoRoot, encoding: "utf8" }).stdout.split("\0").filter(Boolean);
+    const pattern = new RegExp(`${"AIza"}[0-9A-Za-z_-]{35}`);
+    const hits = spawnSync("git", ["grep", "-l", "-I", "-E", pattern.source, "--", ...files], { cwd: repoRoot, encoding: "utf8" });
+    expect(hits.stdout.trim()).toBe("");
+  });
+});
+
 describe("受け入れ条件と受け入れテストの対応", () => {
   test("OPS-003: docs/spec/ にない ID を持つ名前を誤りとして返す", async () => {
     const { ids, prefixes } = await readSpec(specDir);

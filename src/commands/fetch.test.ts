@@ -7,6 +7,7 @@ import { PassThrough } from "node:stream";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import type { Deck } from "../fetch/deck-text.js";
 import { formatPageJson, type PageInfo } from "../fetch/draft.js";
+import { parse } from "yaml";
 import type { Io } from "../io.js";
 import { run } from "../main.js";
 import { contentHash } from "../fetch/local.js";
@@ -199,6 +200,13 @@ describe("保存した資料本体と画像のキャッシュ", () => {
     expect(after["script.yaml"]).toContain("image: slides/002.png");
   });
 
+  test("--engine・--speaker で下書きの voice を書く（話者の名前は確かめない）", async () => {
+    await prepare(TWO_STOPS, ["001.png", "002.png"]);
+    const { code } = await fetchJson("https://banger.page/alice/talk/v/2", ["--engine", "gemini", "--speaker", "ずんだもん"]);
+    expect(code).toBe(0);
+    expect(parse(await readFile(join(work, "script.yaml"), "utf8")).voice).toEqual({ engine: "gemini", speaker: "ずんだもん", speed: 1 });
+  });
+
   test("複数の言語を持たない資料に --lang を付けても同じ言語とみなしてキャッシュを使い、注意を warnings に入れる", async () => {
     await prepare(TWO_STOPS, ["001.png", "002.png"]);
     const { code, json } = await fetchJson("https://banger.page/alice/talk/v/2", ["--lang", "en"]);
@@ -308,6 +316,29 @@ describe("保存した資料本体と画像のキャッシュ", () => {
     expect(code).toBe(1);
     expect(json.error.code).toBe("browser-failed");
     expect(await readdir(dir)).toEqual(["fake-chrome"]);
+  });
+});
+
+describe("読み上げの指定の誤り", () => {
+  test.each([
+    ["資料の URL", "https://banger.page/alice/talk/v/2"],
+    ["手元の資料", "decks/none"],
+  ])("%s に使えない --engine を付けると、取得を始めずに usage-error で 2、使えるエンジンを示す", async (_name, target) => {
+    const { code, stdout } = await exec(["fetch", target, "--out", join(dir, "w"), "--user", "alice", "--engine", "nope", "--json"]);
+    expect(code).toBe(2);
+    const json = JSON.parse(stdout);
+    expect(json.error.code).toBe("usage-error");
+    expect(json.error.message).toContain("使えるエンジン: voicevox, gemini");
+    expect(requests).toBe(0);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  test.each([[""], ["  "]])("--speaker が空（%j）なら usage-error で 2", async (speaker) => {
+    const { code, stdout } = await exec(["fetch", "https://banger.page/alice/talk/v/2", "--out", join(dir, "w"), "--speaker", speaker, "--json"]);
+    expect(code).toBe(2);
+    expect(JSON.parse(stdout).error.code).toBe("usage-error");
+    expect(requests).toBe(0);
+    expect(await readdir(dir)).toEqual([]);
   });
 });
 
@@ -437,6 +468,18 @@ describe("手元の資料", () => {
       expect(script).toContain("url: https://banger.page/alice/talk\n");
       expect(script).toContain("local: true\n");
       expect((await stat(join(work, "slides", "001.png"))).mtimeMs).toBe(before);
+    });
+
+    test("--engine・--speaker で下書きの voice を書く", async () => {
+      await prepare(await cachedInfo(), ["001.png", "002.png"]);
+      const { code } = await fetchLocal(["--force", "--user", "alice", "--speaker", "四国めたん"]);
+      expect(code).toBe(0);
+      expect(parse(await readFile(join(work, "script.yaml"), "utf8")).voice).toEqual({
+        engine: "voicevox",
+        speaker: "四国めたん",
+        style: "ノーマル",
+        speed: 1,
+      });
     });
 
     test("--url がなければ source.url は local:<資料のフォルダの絶対パス>", async () => {

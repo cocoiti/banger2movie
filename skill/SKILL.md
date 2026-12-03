@@ -53,10 +53,12 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 | `source.local` | 任意 | 真偽値（手元の資料なら `true`） | `false` |
 | `video.width`・`video.height` | 任意 | 2以上の偶数の整数 | `1920`・`1080` |
 | `video.fps` | 任意 | 1以上60以下の整数 | `30` |
-| `voice.engine` | 任意 | 使えるエンジンの名前（今は `voicevox` だけ） | `voicevox` |
-| `voice.speaker` | 任意 | 空でない文字列 | `ずんだもん` |
-| `voice.style` | 任意 | 空でない文字列 | `ノーマル` |
+| `voice.engine` | 任意 | 使えるエンジンの名前。`voicevox` か `gemini` | `voicevox` |
+| `voice.speaker` | 任意 | 空でない文字列。`voicevox` では話者の名前、`gemini` では声の名前 | `voicevox` は `ずんだもん`、`gemini` は `Kore` |
+| `voice.style` | 任意 | 空でない文字列。`voicevox` のときだけ書ける | `ノーマル` |
 | `voice.speed` | 任意 | 0.5以上2.0以下の数 | `1.0` |
+| `voice.instruction` | 任意 | 文字列で、500 文字以下。空文字・空白だけは指示なしと同じ。`gemini` のときだけ書ける | 空（指示なし） |
+| `voice.model` | 任意 | 空でない文字列。`gemini` のときだけ書ける | 設定の `geminiModel`、なければ既定のモデル |
 | `slides` | 必須 | 1つ以上の要素を持つ配列 | - |
 | `slides[].image` | 必須 | `script.yaml` からの相対パスで、ファイルがある | - |
 | `slides[].text`・`slides[].notes` | 任意 | 文字列 | 空 |
@@ -69,6 +71,7 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 - 値の型が決まりと違うときは誤り（例 `pause: "a"`、`skip: "yes"`）。暗黙の変換はしない。
 - 同じ連想配列の中でキーが重なるときは誤り。
 - `slides[].image` の絶対パスと、`..` で `script.yaml` のあるフォルダの外に出るパスは誤り。
+- `voice.style` は `voicevox` のときだけ、`voice.instruction`・`voice.model` は `gemini` のときだけ書ける。エンジンに合わない項目は誤り。
 
 ## 他人の資料かもしれないときの注意
 

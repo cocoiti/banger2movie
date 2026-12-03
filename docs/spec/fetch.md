@@ -84,6 +84,14 @@ banger.page の規約では、資料の著作権は作った人に残り、第�
 
 作業フォルダにすでに `script.yaml` があるときは、banger.page にアクセスする前に（ブラウザを探す・開く前、HTTP で読む前に）、上書きせずに終了コード 1、`error.code` が `script-exists` で終わる（人やエージェントが書いた台本を消さないため）。`--force` を付けたときだけ書き直す。
 
+### 読み上げの指定
+
+`--engine <voicevox|gemini>` と `--speaker <名前>` で、下書きの `script.yaml` の `voice` を決める（書く値は [script.md](script.md) の「fetch が作る下書き」）。資料の URL と手元の資料のどちらでも同じに働く。
+
+- `--engine` に `voicevox`・`gemini` 以外の値、または `--speaker` に空文字を渡したときは、使い方の誤りとして、取得を始めずに（ブラウザを探す・開く前、HTTP で読む前に）終了コード 2、`error.code` が `usage-error` で終わり、`script.yaml` を作らない。`--engine` の誤りの `error.message` は `使えるエンジン: voicevox, gemini` を含む。
+- `fetch` は、`--speaker` の名前が使えるかを確かめない（VOICEVOX にも Gemini にもつながず、`GEMINI_API_KEY` も読まない）。確かめるのは `render` のとき（[tts.md](tts.md)）。
+- 省いたときは `voicevox` の既定の値で書く。
+
 ### 手元の資料
 
 まだ banger.page に公開していない資料も、手元の資料のフォルダから取得できる。`banger2movie fetch <パス>` の `<パス>` が `http://`・`https://` で始まらないときは、手元の資料として扱う。資料の URL の振る舞い（ほかの節）は変えない。
@@ -176,3 +184,5 @@ banger.page の規約では、資料の著作権は作った人に残り、第�
 - **FETCH-038**: 使う人のユーザー名が `alice` で、最新の版が 2 の資料を版の指定のない `https://banger.page/bob/talk` で `--yes --json` 付きで取得したとき、`warnings` の注意の文言に `https://banger.page/bob/talk/v/2` と `@bob` が含まれる
 - **FETCH-039**: 使う人のユーザー名が `alice` で、`languages` のない `https://banger.page/bob/talk/v/1` を `--lang en --yes --json` 付きで取得したとき、`warnings` が2つになり、1つ目が `@bob` を含む他人の資料の注意、2つ目が `注意: この資料は複数の言語を持たないため --lang は使いません` になる
 - **FETCH-040**: FETCH-010 の場面で `--json` を付けて `--yes` がないとき、模したサーバーに資料本体の要求がなく、作業フォルダに `source/`・`slides/`・`script.yaml` を作らない
+- **FETCH-041**: 資料の URL と手元の資料のフォルダのそれぞれに `--engine nope` を付けて `fetch` したとき、模した banger.page のサーバーへの要求が0回で、終了コード 2、`error.code`（`--json` 付き）が `usage-error` になり、作業フォルダに `script.yaml` を作らない
+- **FETCH-042**: 資料の URL と手元の資料のフォルダのそれぞれを `--engine gemini --speaker ずんだもん` 付きで、`GEMINI_API_KEY` なしで `fetch` したとき、終了コード 0 で `script.yaml` ができ、`voice.engine` が `gemini`、`voice.speaker` が `ずんだもん` になる

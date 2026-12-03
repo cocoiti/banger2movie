@@ -1,6 +1,7 @@
 import { configPath, readConfig } from "../config.js";
 import { CliError, ExitCode } from "../errors.js";
-import { SpeakerNotFoundError, type Speaker, type Speech, type TtsEngine, type Voice } from "./engine.js";
+import type { Voice, VoicevoxVoice } from "../script.js";
+import { SpeakerNotFoundError, type Speaker, type Speech, type TtsEngine } from "./engine.js";
 import { wavDuration } from "./wav.js";
 
 /**
@@ -85,7 +86,7 @@ export function createVoicevoxEngine(options: VoicevoxOptions): TtsEngine {
     return speakerList;
   }
 
-  async function styleId(voice: Voice): Promise<number> {
+  async function styleId(voice: VoicevoxVoice): Promise<number> {
     const speakers = await loadSpeakers();
     for (const speaker of speakers) {
       if (speaker.name !== voice.speaker) continue;
@@ -97,6 +98,7 @@ export function createVoicevoxEngine(options: VoicevoxOptions): TtsEngine {
 
   return {
     async synthesize(text: string, voice: Voice): Promise<Speech> {
+      if (voice.engine !== "voicevox") throw new CliError("internal-error", `VOICEVOX で読めない声の設定: ${voice.engine}`, ExitCode.failure);
       const id = await styleId(voice);
       const queryParams = new URLSearchParams({ text, speaker: String(id) });
       const query = await requestJson("POST", `/audio_query?${queryParams.toString()}`, "合成の設定");
@@ -114,10 +116,12 @@ export function createVoicevoxEngine(options: VoicevoxOptions): TtsEngine {
     async speakers(): Promise<Speaker[]> {
       return (await loadSpeakers()).map(toSpeaker);
     },
-    credit(voice: Voice): string {
-      return `VOICEVOX:${voice.speaker}`;
-    },
   };
+}
+
+/** クレジットの文言（例 `VOICEVOX:ずんだもん`）。 */
+export function voicevoxCredit(voice: VoicevoxVoice): string {
+  return `VOICEVOX:${voice.speaker}`;
 }
 
 export function ttsUnavailable(url: string): CliError {

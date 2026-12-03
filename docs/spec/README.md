@@ -36,7 +36,7 @@ banger2movie upload <dir>  → YouTube に上げる
 | [fetch.md](fetch.md) | `FETCH` | 資料の取得（URL の受け付け、資料本体の取得とキャッシュ、ストップごとのテキスト、他人の資料の注意、手元の資料） |
 | [snapshot.md](snapshot.md) | `SNAP` | スライドの画像化（ストップごとの 1920x1080 の PNG） |
 | [script.md](script.md) | `SCRIPT` | 中間ファイル `script.yaml` の形と検証（`validate`、`fetch` が作る下書き） |
-| [tts.md](tts.md) | `TTS` | 読み上げ（VOICEVOX、エンジンの差し替え、音声のキャッシュ） |
+| [tts.md](tts.md) | `TTS` | 読み上げ（VOICEVOX、Gemini TTS、エンジンの差し替え、音声のキャッシュ） |
 | [video.md](video.md) | `VIDEO` | 動画の組み立て（`render`、ffmpeg、説明欄の文章とクレジット） |
 | [upload.md](upload.md) | `UPLOAD` | YouTube へのアップロード（`upload`、OAuth、公開範囲、確認） |
 | [skill.md](skill.md) | `SKILL` | エージェント用のスキル（`skill install`・`skill uninstall`、スキルの中身） |
