@@ -130,12 +130,6 @@ function parseCommandArgs(command: Command, args: string[]): ParsedCommandArgs {
   delete values.json;
   if (help === true) return { values, positionals: parsed.positionals, help: true };
 
-  for (const [name, allowed] of Object.entries(command.choices ?? {})) {
-    const value = values[name];
-    if (typeof value === "string" && !allowed.includes(value)) {
-      throw new UsageError(`--${name} の値が正しくありません: ${value}（${allowed.join("・")} のどれか）`);
-    }
-  }
   if (command.arity !== undefined) {
     const count = parsed.positionals.length;
     if (count < command.arity.min) throw new UsageError("引数が足りません");

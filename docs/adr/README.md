@@ -23,7 +23,7 @@
 - 1つの決定を1ファイルにし、`docs/adr/<YYYY-MM-DD>-<短い英語の名前>.md` に書く（例 `docs/adr/2026-12-02-snapshot-with-banger-cli.md`）。日付は決めた日。並行する PR でぶつからないよう連番にせず、ドメインごとのフォルダにも分けない
 - 先頭に frontmatter を書く
   - `status`: `accepted`（承認）/ `superseded`（置き換え済み）/ `deprecated`（廃止）/ `withdrawn`（取り下げ）
-  - `domain`: SPEC の領域のファイル名から `.md` を除いたもの（`cli`・`fetch`・`snapshot`・`script`・`tts`・`video`・`upload`・`skill`・`operations`）。領域をまたぐものは `cross`
+  - `domain`: SPEC の領域のファイル名から `.md` を除いたもの（`cli`・`fetch`・`snapshot`・`script`・`tts`・`video`・`skill`・`operations`）。領域をまたぐものは `cross`
   - `summary`: 決定の要点を1文で
   - `related`: 関係する SPEC のファイルとコードのパスの配列（任意）
   - `superseded_by`: 置き換えた ADR のファイル名から `.md` を除いたもの（`status` が `superseded` のとき）
@@ -66,7 +66,6 @@ related: [docs/spec/video.md, src/render.ts]
 | operations | 3 | [index/operations.md](index/operations.md) |
 | snapshot | 2 | [index/snapshot.md](index/snapshot.md) |
 | tts | 1 | [index/tts.md](index/tts.md) |
-| upload | 1 | [index/upload.md](index/upload.md) |
 | video | 1 | [index/video.md](index/video.md) |
-| （置き換え済み・廃止・取り下げ） | 4 | [index/inactive.md](index/inactive.md) |
+| （置き換え済み・廃止・取り下げ） | 6 | [index/inactive.md](index/inactive.md) |
 <!-- adr-index:end -->

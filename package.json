@@ -1,7 +1,7 @@
 {
   "name": "banger2movie",
   "version": "0.1.0",
-  "description": "Turn a banger.page presentation into a narrated video and upload it to YouTube",
+  "description": "Turn a banger.page presentation into a narrated video",
   "keywords": [
     "banger",
     "presentation",

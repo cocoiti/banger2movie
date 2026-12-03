@@ -23,7 +23,7 @@ npm ci
 npm test
 ```
 
-`npm test` needs Chrome and ffmpeg on your machine. VOICEVOX and YouTube are faked in the tests, so you do not need them or any account.
+`npm test` needs Chrome and ffmpeg on your machine. VOICEVOX and the Gemini API are faked in the tests, so you do not need them or any account.
 
 ## Languages
 

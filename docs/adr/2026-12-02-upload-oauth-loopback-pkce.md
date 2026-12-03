@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded
 domain: upload
 summary: YouTube の認可は、使う人の Desktop app の OAuth クライアントで、127.0.0.1 のループバックの受け口と PKCE（S256）の流れを Node の標準の機能だけで自前に書き、ブラウザは open・xdg-open で開き（BANGER2MOVIE_NO_BROWSER=1 で開かない）、トークンは youtube-token.json に 0600 で置き、更新の invalid_grant はトークンがないものとして扱う
 related: [docs/spec/upload.md, docs/spec/operations.md, src/upload/oauth.ts, src/upload/auth.ts, src/commands/upload.ts, src/files.ts]
+superseded_by: 2026-12-03-no-upload-command
 ---
 
 # YouTube の認可はループバック＋PKCE を自前で書き、トークンは手元に 0600 で置く

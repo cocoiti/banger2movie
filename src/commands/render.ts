@@ -65,7 +65,7 @@ export const renderCommand: Command = {
     const duration = roundDuration(slides);
     out.info(`動画を作りました: ${video}（${duration.toFixed(1)} 秒）`);
     out.info(`説明欄の文章: ${description}`);
-    out.info("動画を確かめてから upload してください");
+    out.info("動画を確かめてから YouTube Studio で上げてください");
     return { video, description, duration, slides: slides.length };
   },
 };

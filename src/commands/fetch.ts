@@ -60,7 +60,7 @@ export const fetchCommand: Command = {
     "<パス>           まだ公開していない手元の資料（index.html のあるフォルダか .html のファイル）",
     "--out <dir>      作業フォルダ（既定 out/<ユーザー名>-<スラッグ>/）",
     "--lang <言語>    複数の言語を持つ資料で使う言語",
-    "--url <URL>      手元の資料の公開予定の URL（source.url に書く。YouTube に上げる前に入れ直す）",
+    "--url <URL>      手元の資料の公開予定の URL（source.url に書く。動画を YouTube Studio で上げる前に公開後の URL に直す）",
     "--user <名前>    手元の資料の作者のユーザー名（既定は banger2movie config の username）",
     "--engine <名前>  下書きの読み上げのエンジン（voicevox か gemini。既定 voicevox）",
     "--speaker <名前> 下書きの話者（gemini では声の名前。既定 ずんだもん、gemini は Kore）。使えるかは render で確かめる",

@@ -15,4 +15,4 @@ In scope: the latest `main` and the versions released from now on.
 Out of scope:
 
 - Vulnerabilities in our dependencies themselves. Please report them upstream.
-- Vulnerabilities in the services this tool talks to: VOICEVOX, banger.page, and YouTube. Please report them to the service owners.
+- Vulnerabilities in the services this tool talks to: VOICEVOX, banger.page, and the Gemini API. Please report them to the service owners.

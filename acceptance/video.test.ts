@@ -1,7 +1,7 @@
 import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { parseSingleJson, Sandbox } from "./helpers/cli.js";
+import { parseSingleJson, repoRoot, Sandbox } from "./helpers/cli.js";
 import { frameAt, probe, writeFailingFfmpeg } from "./helpers/ffmpeg.js";
 import { startEngine as startFakeEngine, type FakeEngine } from "./helpers/voicevox.js";
 import { SOURCE, writeWork, type Rgb, type SlideSpec } from "./helpers/work.js";
@@ -128,12 +128,13 @@ describe("動画", () => {
     for (const key of ["video", "description", "duration", "slides"]) expect(json).toHaveProperty(key);
   });
 
-  test("VIDEO-017: --json なしで成功すると、標準エラーに video.mp4 の絶対パスと確かめる案内が出る", async () => {
+  test("VIDEO-022: --json なしで成功すると、標準エラーに video.mp4 の絶対パスと YouTube Studio で上げる案内が出て、upload を含まない", async () => {
     await writeWork(work, threeSlides, SMALL);
     const result = await render();
     expect(result.code).toBe(0);
     expect(result.stderr).toContain(join(work, "video.mp4"));
-    expect(result.stderr).toContain("動画を確かめてから upload してください");
+    expect(result.stderr).toContain("動画を確かめてから YouTube Studio で上げてください");
+    expect(result.stderr).not.toContain("upload");
   });
 });
 
@@ -221,5 +222,20 @@ describe("ffmpeg の失敗", () => {
     const json = parseSingleJson(result.stdout) as unknown as Err;
     expect(json.error.code).toBe("ffmpeg-failed");
     expect(json.error.message).toContain("Conversion failed!");
+  });
+});
+
+describe("動画を上げる（人の作業）", () => {
+  test("VIDEO-023: README.md に YouTube Studio で人が上げる手順と公開範囲があり、YouTube 連携の準備と upload がない", async () => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    for (const part of ["YouTube Studio", "video.mp4", "description.txt", "Private", "Unlisted", "Public"]) {
+      expect(readme, part).toContain(part);
+    }
+    expect(readme).toMatch(/(watch|check|review)[^\n]*`video\.mp4`/i);
+    expect(readme).toMatch(/`description\.txt`[^\n]*description (box|field)/i);
+    expect(readme).toMatch(/first[^\n]*`Private` or `Unlisted`[^\n]*`Public`/i);
+    for (const absent of ["google cloud", "oauth", "youtube-client.json", "quota", "upload"]) {
+      expect(readme.toLowerCase(), absent).not.toContain(absent);
+    }
   });
 });

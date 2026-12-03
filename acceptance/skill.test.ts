@@ -26,7 +26,7 @@ const homeSkillDir = () => join(sandbox.home, ".claude", "skills", "banger2movie
 const projectSkillDir = () => join(sandbox.root, ".claude", "skills", "banger2movie");
 
 const DESCRIPTION =
-  "banger.page の資料の URL から、読み上げ付きの動画を作り、YouTube に上げる。資料から動画を作る・動画を YouTube に上げる依頼で使う。";
+  "banger.page の資料の URL か手元の資料のフォルダから、読み上げ付きの動画を作る。資料から動画を作る依頼で使う。";
 
 function frontmatter(text: string): Record<string, unknown> {
   const match = /^---\n([\s\S]*?)\n---\n/.exec(text);
@@ -114,17 +114,18 @@ describe("skill install", () => {
 });
 
 describe("スキルの中身", () => {
-  test("SKILL-007: 手順のコマンド・narration・事実を足さない・のだの口調・注意で了承なしに --yes を付けない・人が確かめてから upload が書かれている", async () => {
+  test("SKILL-016: 手順のコマンド・narration・事実を足さない・のだの口調・注意で了承なしに --yes を付けない・動画のパスを示して確かめてもらう・YouTube Studio で人が上げることが書かれ、upload がない", async () => {
     const text = await installedSkill();
-    for (const command of ["fetch", "validate", "render", "upload"]) {
+    for (const command of ["fetch", "validate", "render"]) {
       expect(text).toContain(`banger2movie ${command} `);
     }
     expect(text).toContain("narration");
     expect(text).toContain("事実を足さない");
     expect(text).toContain("のだ");
     expect(text).toContain("人が進めてよいと言うまで `--yes` を付けない");
-    expect(text).toContain("人が上げてよいと言ったときだけ `banger2movie upload <dir>` を実行する");
-    expect(text).toContain("人が確かめる前に `upload` しない");
+    expect(text).toMatch(/動画のパス[^\n]*人に示し、動画を確かめてもらう/);
+    expect(text).toMatch(/人が YouTube Studio で[^\n]*上げる/);
+    expect(text).not.toContain("upload");
   });
 
   test("SKILL-008: script.md の項目の決まりの表のすべての項目名が書かれている", async () => {
@@ -134,24 +135,23 @@ describe("スキルの中身", () => {
     for (const name of names) expect(text, name).toContain(`\`${name}\``);
   });
 
-  test("SKILL-014: --privacy を付けないこと・終了コード 3・confirmation-required と authorization-required の扱い・fetch に URL を渡すことが書かれ、generate がない", async () => {
+  test("SKILL-017: 終了コード 3・confirmation-required の扱い・fetch に URL を渡すことが書かれ、--privacy・authorization-required・generate がない", async () => {
     const text = await installedSkill();
-    expect(text).toContain("人の指示がなければ、`upload` に `--privacy` を付けない");
     expect(text).toContain("終了コード 3");
     expect(text).toMatch(/`confirmation-required` のときは、`warnings` と `error\.message` を人に示し、人が了承してから `--yes` を付けて実行し直す/);
-    expect(text).toMatch(/`authorization-required` のときは[^\n]*人に端末で `banger2movie upload <dir>` を[^\n]*実行して認可してもらう/);
     expect(text).toContain("`banger2movie fetch <banger.page の URL>`");
-    expect(text).not.toContain("generate");
+    for (const absent of ["--privacy", "authorization-required", "generate"]) expect(text, absent).not.toContain(absent);
   });
 });
 
 describe("skill install の資料の取り方", () => {
-  test("SKILL-015: 手元のフォルダを fetch に渡すこと・MCP の get と include_html・list・--url・--user・username-required・MCP で取れない資料・source.url を直して render をやり直すことが書かれている", async () => {
+  test("SKILL-018: 手元のフォルダを fetch に渡すこと・MCP の get と include_html・list・--url・--user・username-required・MCP で取れない資料・人が上げる前に source.url を直して render をやり直すことが書かれ、source-local がない", async () => {
     const text = await installedSkill();
     expect(text).toMatch(/banger2movie fetch <[^>]*(フォルダ|パス)[^>]*>/);
     for (const part of ["get", "include_html", "list", "--url", "--user", "username-required"]) expect(text, part).toContain(part);
     expect(text).toMatch(/一度も上げていない[^\n]*(MCP|取れ)/);
-    expect(text).toMatch(/YouTube に上げる前[^\n]*source\.url[^\n]*render/);
+    expect(text).toMatch(/人が上げる前[^\n]*source\.url[^\n]*公開後の URL[^\n]*render[^\n]*やり直す/);
+    expect(text).not.toContain("source-local");
   });
 });
 

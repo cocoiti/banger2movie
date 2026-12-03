@@ -13,12 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Snapshots: render each stop of the deck to a 1920x1080 PNG.
 - `validate`: check `script.yaml` against the deck.
 - `render`: synthesize the narration with VOICEVOX and assemble `video.mp4` with ffmpeg, and write `description.txt` (with the `VOICEVOX:ずんだもん` credit).
-- `upload`: upload `video.mp4` to YouTube. Authorization uses OAuth with a loopback redirect and PKCE; tokens are stored and refreshed. Videos are private by default.
 - `skill install` / `skill uninstall`: install the banger2movie skill so a coding agent (Claude Code) can write the narration and drive the commands.
 - A notice and a confirmation when fetching a deck made by someone else.
 - Requires Node.js 22.12 or later.
 - `config` for settings such as `username` and `voicevoxUrl`, and `--json` output with documented exit codes.
 - `render`: Gemini API text-to-speech as an optional engine (`voice.engine: gemini`, `GEMINI_API_KEY`, `voice.instruction`, `voice.model`, `config set geminiModel`), with retries on rate limits and the `読み上げ: Google Gemini TTS` credit. `fetch` gains `--engine` and `--speaker` for the draft `voice`.
 - Docs: README compares the two voice engines (VOICEVOX and Gemini), and the skill tells the agent to follow the human's choice of engine and voice, default to VOICEVOX, tell the human about cost, data sent to Google and free-tier use before choosing Gemini, have the human set `GEMINI_API_KEY`, and write the narration differently per engine.
+
+### Removed
+
+- `upload` and the YouTube integration (YouTube Data API, OAuth, `youtube-client.json`): you check `video.mp4` and put it on YouTube yourself in YouTube Studio, pasting `description.txt` into the description; `render` now ends with `動画を確かめてから YouTube Studio で上げてください`, and README explains the steps and the `Private`/`Unlisted`/`Public` visibility.
 
 [Unreleased]: https://github.com/cocoiti/banger2movie/commits/main
