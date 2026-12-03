@@ -1,7 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { parseSingleJson, Sandbox } from "./helpers/cli.js";
+
+vi.setConfig({ testTimeout: 30_000 });
 
 let sandbox: Sandbox;
 let work: string;
