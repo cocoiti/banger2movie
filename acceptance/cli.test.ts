@@ -116,3 +116,18 @@ describe("設定", () => {
     expect(result.stdout).toBe("");
   });
 });
+
+describe("Gemini のモデルの設定", () => {
+  test("CLI-021: config set geminiModel のあと config get で同じ値を出して 0、geminiApiKey は unknown-config-key で 2 になり設定ファイルは変わらない", async () => {
+    expect((await sandbox.run(["config", "set", "geminiModel", "m-config"])).code).toBe(0);
+    const get = await sandbox.run(["config", "get", "geminiModel"]);
+    expect(get.code).toBe(0);
+    expect(get.stdout.trim()).toBe("m-config");
+
+    const original = await readFile(sandbox.configFile, "utf8");
+    const result = await sandbox.run(["config", "set", "geminiApiKey", "x", "--json"]);
+    expect(result.code).toBe(2);
+    expect((parseSingleJson(result.stdout).error as { code?: unknown }).code).toBe("unknown-config-key");
+    expect(await readFile(sandbox.configFile, "utf8")).toBe(original);
+  });
+});

@@ -704,3 +704,79 @@ describe("手元の資料", () => {
     expect(banger.count()).toBe(0);
   });
 });
+
+describe("読み上げの指定", () => {
+  interface Voice {
+    engine: string;
+    speaker: string;
+    style?: string;
+    speed: number;
+  }
+
+  async function voiceOf(): Promise<Voice> {
+    return (parse(await readFile(join(work, "script.yaml"), "utf8")) as { voice: Voice }).voice;
+  }
+
+  /** 資料の URL と手元の資料のフォルダのそれぞれで `fetch` する。 */
+  async function eachSource(extra: string[], check: (kind: string, result: Awaited<ReturnType<typeof fetchJson>>) => Promise<void>): Promise<void> {
+    const deck = await writeLocalDeck(join(sandbox.root, "decks", "my-deck"));
+    for (const [kind, target, more] of [
+      ["URL", "https://banger.page/alice/talk/v/2", []],
+      ["手元", deck, ["--user", "alice"]],
+    ] as const) {
+      await rm(work, { recursive: true, force: true });
+      banger.reset();
+      await check(kind, await fetchJson(target, [...more, ...extra]));
+    }
+  }
+
+  test(
+    "SCRIPT-015: --engine・--speaker から voice を書き、gemini の下書きは validate を通る",
+    async () => {
+      const expectations: [string[], Voice][] = [
+        [["--engine", "gemini"], { engine: "gemini", speaker: "Kore", speed: 1 }],
+        [["--engine", "gemini", "--speaker", "Puck"], { engine: "gemini", speaker: "Puck", speed: 1 }],
+        [["--speaker", "四国めたん"], { engine: "voicevox", speaker: "四国めたん", style: "ノーマル", speed: 1 }],
+        [[], { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1 }],
+      ];
+      for (const [extra, voice] of expectations) {
+        await eachSource(extra, async (kind, result) => {
+          const label = `${kind} ${extra.join(" ")}`;
+          expect(result.code, label).toBe(0);
+          expect(await voiceOf(), label).toEqual(voice);
+          if (voice.engine === "gemini") {
+            const validated = await sandbox.run(["validate", work, "--json"]);
+            expect((parseSingleJson(validated.stdout) as { errors: unknown[] }).errors, label).toEqual([]);
+          }
+        });
+      }
+    },
+    BROWSER_TIMEOUT * 8,
+  );
+
+  test(
+    "FETCH-041: --engine nope は要求0回で usage-error の 2 で、script.yaml を作らない",
+    async () => {
+      await eachSource(["--engine", "nope"], async (kind, result) => {
+        expect(result.code, kind).toBe(2);
+        expect(result.json.error.code, kind).toBe("usage-error");
+        expect(banger.count(), kind).toBe(0);
+        expect(await exists(join(work, "script.yaml")), kind).toBe(false);
+      });
+    },
+    BROWSER_TIMEOUT * 2,
+  );
+
+  test(
+    "FETCH-042: --engine gemini --speaker ずんだもん は GEMINI_API_KEY がなくても 0 で、voice に書かれる",
+    async () => {
+      await eachSource(["--engine", "gemini", "--speaker", "ずんだもん"], async (kind, result) => {
+        expect(result.code, `${kind}: ${result.stderr}`).toBe(0);
+        const voice = await voiceOf();
+        expect(voice.engine, kind).toBe("gemini");
+        expect(voice.speaker, kind).toBe("ずんだもん");
+      });
+    },
+    BROWSER_TIMEOUT * 2,
+  );
+});
