@@ -28,12 +28,13 @@ describe("ヘルプとバージョン", () => {
     expect(result.stdout).toBe(`${pkg.version}\n`);
   });
 
-  test("CLI-018: --help は全コマンドの名前を含み generate を含まない使い方を出して 0", async () => {
+  test("CLI-022: --help は全コマンドの名前を含み upload と generate を含まない使い方を出して 0", async () => {
     const result = await sandbox.run(["--help"]);
     expect(result.code).toBe(0);
-    for (const name of ["fetch", "validate", "render", "upload", "skill", "config"]) {
+    for (const name of ["fetch", "validate", "render", "skill", "config"]) {
       expect(result.stdout).toMatch(new RegExp(`\\b${name}\\b`));
     }
+    expect(result.stdout).not.toContain("upload");
     expect(result.stdout).not.toContain("generate");
   });
 
@@ -55,6 +56,20 @@ describe("やめたコマンド", () => {
     const result = await sandbox.run(["generate"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("不明なコマンド: generate");
+  });
+
+  test("CLI-023: upload は知らないコマンドとして標準エラーに誤りを出して 2", async () => {
+    const result = await sandbox.run(["upload", "out/w"]);
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("不明なコマンド: upload");
+  });
+
+  test("CLI-023: upload に --json なら usage-error の JSON 1つだけを出して 2", async () => {
+    const result = await sandbox.run(["upload", "out/w", "--json"]);
+    expect(result.code).toBe(2);
+    const json = parseSingleJson(result.stdout);
+    expect(json.ok).toBe(false);
+    expect((json.error as { code?: unknown }).code).toBe("usage-error");
   });
 });
 

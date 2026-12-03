@@ -1,16 +1,16 @@
 ---
 name: banger2movie
-description: banger.page の資料の URL から、読み上げ付きの動画を作り、YouTube に上げる。資料から動画を作る・動画を YouTube に上げる依頼で使う。
+description: banger.page の資料の URL か手元の資料のフォルダから、読み上げ付きの動画を作る。資料から動画を作る依頼で使う。
 version: {{version}}
 ---
 
 # banger2movie
 
-`banger2movie` コマンドで、banger.page の資料から読み上げ付きの動画を作り、YouTube に上げる。台本（読み上げの文章）はあなたが書く。
+`banger2movie` コマンドで、banger.page の資料から読み上げ付きの動画を作る。台本（読み上げの文章）はあなたが書く。YouTube には人が YouTube Studio で上げる（あなたは上げない）。
 
 ## いつ使うか
 
-banger.page の資料の URL か、手元の banger の資料のフォルダから、読み上げ付きの動画を作る依頼、または作った動画を YouTube に上げる依頼のとき。
+banger.page の資料の URL か、手元の banger の資料のフォルダから、読み上げ付きの動画を作る依頼のとき。
 
 ## 資料の取り方
 
@@ -21,7 +21,7 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 - **banger.page に上げてあるが公開していない自分の資料**: banger.page の MCP の `get` を `include_html: true` で呼び、入口の HTML と資料のファイルを取る。それを手元のフォルダに書き（入口は `index.html`）、`banger2movie fetch <フォルダ> --url <公開予定の URL> --json` に渡す。資料の一覧は MCP の `list` で見る（公開していない資料・公開を止めた資料が `list` に出るかは確かめていない）。
 - **一度も上げていない資料**: MCP では取れない。`index.html` のあるフォルダをそのまま `banger2movie fetch <フォルダ> --json` に渡す。
 - 使う人のユーザー名が設定されていないと `username-required`（終了コード 2）で止まる。人にユーザー名を聞き、`--user <名前>` を付けて実行し直す。
-- `--url` がないと、`source.url` は `local:<フォルダのパス>` になる。手元の資料から作った動画を YouTube に上げる前に、資料を公開してもらい、`script.yaml` の `source.url` を公開後の URL に直して `render` し直す（`upload` は `local:` のままだと `source-local` で止まり、`--url` は持たない）。公開後の URL が分かっていれば、最初の `fetch` から `--url` を付けておく。
+- `--url` がないと、`source.url` は `local:<フォルダのパス>` になる。手元の資料から作った動画を人が上げる前に、資料を公開してもらい、`script.yaml` の `source.url` を公開後の URL に直して `render` をやり直す（`local:` のままだと、説明欄の文章に元の資料の行が入らない）。公開後の URL が分かっていれば、最初の `fetch` から `--url` を付けておく。
 - 手元の資料では、他人の資料かもしれないときの注意は出ない。
 
 ## 手順
@@ -30,8 +30,8 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 2. `script.yaml` の各スライドの `text`・`notes` と、`image` のスライドの画像（`slides/<番号>.png`）を見て、各スライドの `narration` に台本を書く（下の「台本の書き方」）。`narration` のほかの項目は、人の指示がなければ変えない。
 3. `banger2movie validate <dir> --json` で、誤りと未記入がないことを確かめる。`{"ok": true, "errors": [], "missingNarration": []}` になるまで直す。誤りがあれば終了コード 1 で、`errors` に `{"path": "<項目の場所>", "message": "<内容>"}` が並ぶ。`missingNarration` は台本が未記入のスライドの番号（1 から）。
 4. `banger2movie render <dir> --json` で音声と動画を作る。成功すると `{"ok": true, "video": "<video.mp4 のパス>", "description": "<description.txt のパス>", "duration": <秒>, "slides": <動画に入れたスライドの数>}` が出る。
-5. 動画のパス（`video`）を人に示し、動画を確かめてもらう。直したいところがあれば `script.yaml` を直して 3 から繰り返す。
-6. 人が上げてよいと言ったときだけ `banger2movie upload <dir>` を実行する。人が確かめる前に `upload` しない。
+5. 動画のパス（`video`）と説明欄の文章のパス（`description`）を人に示し、動画を確かめてもらう。直したいところがあれば `script.yaml` を直して 3 から繰り返す。
+6. YouTube には人が YouTube Studio でブラウザから上げる。あなたは上げない。人には、`video.mp4` を上げ、`description.txt` の中身を説明欄に貼り、まず `Private` か `Unlisted` で確かめてから `Public` にするよう伝える。
 
 ## 台本の書き方
 
@@ -88,10 +88,6 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 - 注意が出たら、その文言をそのまま人に示す（`--json` のときは `warnings` に入っている）。
 - 人が進めてよいと言うまで `--yes` を付けない。人の了承なしに `--yes` を付けて実行し直さない。
 
-## 公開範囲
-
-人の指示がなければ、`upload` に `--privacy` を付けない（非公開で上げる）。`--privacy unlisted`・`--privacy public` は、人がそう指示したときだけ付ける。
-
 ## 終了コードと `--json` の形
 
 | 終了コード | 意味 |
@@ -99,11 +95,10 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 | 0 | 成功 |
 | 1 | 実行中の失敗（取得・検証・外部のツールやサービスの失敗など） |
 | 2 | 使い方の誤り（知らないコマンド・オプション、引数の不足、対象が見つからない） |
-| 3 | 人の操作（確認・認可）が要る |
+| 3 | 人の確認が要る |
 
 - `--json` を付けると、標準出力に JSON がちょうど 1 つ出る。成功なら `{"ok": true, ...}`、失敗なら `{"ok": false, "error": {"code": "<識別子>", "message": "<説明>"}}`。注意があるときは `"warnings": ["<文言>", ...]` が加わる。
 - 終了コード 3 で `error.code` が `confirmation-required` のときは、`warnings` と `error.message` を人に示し、人が了承してから `--yes` を付けて実行し直す。
-- 終了コード 3 で `error.code` が `authorization-required` のときは、YouTube の認可が要る。人に端末で `banger2movie upload <dir>` を（`--json` なしで）実行して認可してもらう。
 - `render` が `tts-unavailable` で止まったときは、VOICEVOX が起動していない。`error.message` にある起動の例を人に示し、起動してもらってから実行し直す。
 - `render` が `gemini-api-key-missing` で止まったときは、`GEMINI_API_KEY` が未設定。人に環境変数の設定を頼み、設定してもらってから実行し直す。
 - `render` が `invalid-script` で止まったときは、`validate` と同じ `errors` を見て `script.yaml` を直す。

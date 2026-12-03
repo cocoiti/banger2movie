@@ -40,12 +40,13 @@ describe("run", () => {
     expect(await exec("--version")).toEqual({ code: 0, stdout: `${packageVersion()}\n`, stderr: "" });
   });
 
-  test("--help は全コマンドを出し、generate は出さない", async () => {
+  test("--help は全コマンドを出し、upload と generate は出さない", async () => {
     const { code, stdout } = await exec("--help");
     expect(code).toBe(0);
-    for (const name of ["fetch", "validate", "render", "upload", "skill", "config"]) {
+    for (const name of ["fetch", "validate", "render", "skill", "config"]) {
       expect(stdout).toContain(name);
     }
+    expect(stdout).not.toContain("upload");
     expect(stdout).not.toContain("generate");
   });
 
@@ -78,11 +79,25 @@ describe("run", () => {
     expect(stderr.split("\n")[0]).toBe("不明なコマンド: generate");
   });
 
+  test("upload は知らないコマンドとして 2", async () => {
+    const { code, stdout, stderr } = await exec("upload", "out/w");
+    expect(code).toBe(2);
+    expect(stdout).toBe("");
+    expect(stderr.split("\n")[0]).toBe("不明なコマンド: upload");
+  });
+
+  test("upload に --json なら usage-error の JSON だけを出す", async () => {
+    const { code, stdout, stderr } = await exec("upload", "out/w", "--json");
+    expect(code).toBe(2);
+    expect(stderr).toBe("");
+    expect(stdout).toBe(`${JSON.stringify({ ok: false, error: { code: "usage-error", message: "不明なコマンド: upload" } })}\n`);
+  });
+
   test("コマンドの前の知らないオプションは 2", async () => {
     expect((await exec("--nope")).code).toBe(2);
   });
 
-  test.each(["fetch", "validate", "render", "upload", "skill", "config"])(
+  test.each(["fetch", "validate", "render", "skill", "config"])(
     "%s --help は使い方を出して 0",
     async (name) => {
       const { code, stdout } = await exec(name, "--help");
@@ -92,14 +107,14 @@ describe("run", () => {
   );
 
   test("--help をコマンドの前に置いてもそのコマンドの使い方", async () => {
-    const { code, stdout } = await exec("--help", "upload");
+    const { code, stdout } = await exec("--help", "fetch");
     expect(code).toBe(0);
-    expect(stdout).toContain("--privacy");
+    expect(stdout).toContain("--engine");
   });
 
   test("コマンドの前の --json は、コマンドのあとに -- があっても JSON にする", async () => {
     const missing = join(dir, "missing");
-    const { code, stdout, stderr } = await exec("--json", "upload", "--", missing);
+    const { code, stdout, stderr } = await exec("--json", "render", "--", missing);
     expect(code).toBe(2);
     expect(stderr).toBe("");
     expect(JSON.parse(stdout)).toEqual({
@@ -120,7 +135,6 @@ describe("run", () => {
     [["validate", "a", "b"], "余分な引数: b"],
     [["fetch", "u", "--bogus"], "不明なオプション: --bogus"],
     [["fetch", "u", "--out"], undefined],
-    [["upload", "w", "--privacy", "secret"], undefined],
     [["skill", "nope"], "不明なサブコマンド: skill nope"],
     [["skill", "uninstall", "--yes"], undefined],
     [["config"], undefined],
@@ -136,14 +150,8 @@ describe("run", () => {
     if (message !== undefined) expect(json.error.message).toBe(message);
   });
 
-  test("選べる値のオプションは正しい値なら通る", async () => {
-    const { code, stdout } = await exec("upload", join(dir, "w"), "--privacy", "public", "--json");
-    expect(code).toBe(2);
-    expect(JSON.parse(stdout).error.code).toBe("target-not-found");
-  });
-
   test("-- のあとの --json は JSON にしない", async () => {
-    const { code, stdout, stderr } = await exec("upload", "--", "--json");
+    const { code, stdout, stderr } = await exec("render", "--", "--json");
     expect(code).toBe(2);
     expect(stdout).toBe("");
     expect(stderr).toBe("対象が見つかりません: --json\n");

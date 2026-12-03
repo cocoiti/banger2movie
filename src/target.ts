@@ -14,7 +14,7 @@ export interface ResolvedTarget {
 
 /**
  * 対象の指定 `<target>`（docs/spec/cli.md の「用語」）を解決する。
- * validate・render・upload が同じ決まりで使う。
+ * validate・render が同じ決まりで使う。
  * ディレクトリならその中の `script.yaml`、ファイルならそのファイルを使う。
  * 見つからなければ終了コード 2、`target-not-found` の誤りを投げる。
  * @param target 渡されたパス（相対なら `cwd` から）

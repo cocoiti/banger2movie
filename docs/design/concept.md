@@ -1,7 +1,7 @@
 # banger2movie 企画
 
 [banger.page](https://banger.page/)（AI で作った HTML のプレゼン資料を URL で公開するサービス）の資料から、
-読み上げ付きの解説動画を作り、YouTube に上げる CLI。
+読み上げ付きの解説動画を作る CLI。YouTube へは人がブラウザ（YouTube Studio）で上げる。
 
 ## 人間の決定（2026-12-02）
 
@@ -24,19 +24,24 @@
   API キーは環境変数 `GEMINI_API_KEY` だけから読む。「LLM の API を呼ばない・キーは要らない」は台本を書くことについての決まりで、
   読み上げに Gemini を選んだときだけ Gemini の API を呼び、そのキーを読む。`fetch` の `--engine`・`--speaker` で下書きの読み上げを選べる
   （docs/adr/2026-12-03-gemini-tts-engine.md）。
+- **YouTube へは人がブラウザ（YouTube Studio）で上げる。CLI とエージェントは上げない**: `banger2movie` は `video.mp4` と
+  説明欄の文章 `description.txt` を作るところまでにし、`upload` コマンドと YouTube との連携（YouTube Data API、OAuth、
+  クライアントの情報とトークン）を持たない。人が動画を確かめ、YouTube Studio で上げて `description.txt` を説明欄に貼り、
+  まず非公開（`Private`）か限定公開（`Unlisted`）で確かめてから公開（`Public`）にする。手順は README に書く
+  （当初の「YouTube Data API v3 で上げる」を置き換えた。docs/adr/2026-12-03-no-upload-command.md）。
 
 ## 初めに決めておくこと（ベストプラクティスで決め、人には聞かない）
 
 - 言語と配布: Node.js（TypeScript）の CLI。banger.page の CLI（npm の `@bangerpage/cli`）と同じく npm で配る。
-- 流れは段ごとに分け、途中の成果物をフォルダに残す: 取得 → スライドの画像化（ヘッドレスブラウザ）→ 台本（エージェントか人が YAML に書く）→ 読み上げ（TTS）→ 動画の組み立て（ffmpeg）→ 確認 → アップロード。
-  アップロードの前に必ず手元の動画を確かめられるようにし、アップロードは別のコマンドか明示の確認を経る。
+- 流れは段ごとに分け、途中の成果物をフォルダに残す: 取得 → スライドの画像化（ヘッドレスブラウザ）→ 台本（エージェントか人が YAML に書く）→ 読み上げ（TTS）→ 動画の組み立て（ffmpeg）→ 人が確かめる → 人が YouTube Studio で上げる。
+  人が上げる前に必ず手元の動画を確かめられるようにする。
 - 中間ファイルは 1 つの YAML（例 `script.yaml`）: 元の資料の URL・作者・題名、動画の設定（解像度・話者・速さ）、スライドごとに
   画像のパス・元のテキスト・読み上げの台本・間（秒）。スキーマを決めて検証する。台本はエージェントか人が書き、`render`
   （YAML から音声と動画を作る）は YAML だけを読む。台本を直したスライドだけ音声を作り直す（キャッシュ）。
 - エージェントから使う形: `banger2movie skill install` は、スキル（`SKILL.md`。手順と YAML のスキーマ）を Claude Code のスキルの
   フォルダ（既定は `~/.claude/skills/banger2movie/`、`--project` でリポジトリの `.claude/skills/`）に置く。上書きの前に確かめ、
   `skill uninstall` で外せる。スキルを入れたエージェントは、`banger2movie fetch <URL>`（スライドの画像と元のテキストを含む
-  YAML の下書き）→ エージェント自身が台本を書いて YAML を埋める → `banger2movie render` → 人が動画を確かめる → `banger2movie upload`
+  YAML の下書き）→ エージェント自身が台本を書いて YAML を埋める → `banger2movie render` → 人が動画を確かめる（YouTube には人が上げる）
   の順に進める。エージェントが台本を書くので、台本のための LLM の API のキーは要らない。CLI だけで使う人は
   台本を自分で書く。コマンドの出力は、エージェントが読みやすいよう `--json` を持つ。
 - 台本の書き方: エージェントが書く。台本の長さ・口調（ずんだもんの「〜のだ」口調など話者に合わせる）・言語と、資料に書かれていない
@@ -45,9 +50,8 @@
   エンジンは差し替えられる形（共通のインターフェース: 台本と話者 → 音声ファイルと長さ）。クレジットはエンジンごとに動画の説明欄へ
   自動で入れる。VOICEVOX はその利用規約と話者の規約に従い「VOICEVOX:ずんだもん」、Gemini は合成した音声であることを示す
   「読み上げ: Google Gemini TTS」。
-- YouTube へのアップロードは YouTube Data API v3（OAuth、デスクトップのアプリの流れ）。既定の公開範囲は非公開（private）。
-  認証情報とトークンはリポジトリに入れず、使う人の手元に置く。API の割り当て（quota）と、審査前の API のプロジェクトから
-  上げた動画は非公開に固定されることを、使い方に書く。
+- YouTube への公開: 人が YouTube Studio で上げる（上の「人間の決定（2026-12-03）」）。CLI は YouTube の API を呼ばず、
+  認証情報も扱わない。説明欄の文章は `render` が `description.txt` に書く。
 - 他人の資料かもしれないときの注意: 資料の作者（URL のユーザー名）と、使う人が設定した自分の banger.page のユーザー名が違えば、
   注意の文言を出し、確認してから進める（`--yes` で省略できるが、文言は必ず出す）。動画の説明欄に元の資料の URL と作者を入れる。
 - banger.page への負荷: 取得は 1 件ずつ、キャッシュする。

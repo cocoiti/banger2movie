@@ -28,8 +28,6 @@ export interface Command {
   /** オプションの説明（`--help` に出す）。 */
   optionHelp?: readonly string[];
   options: NonNullable<ParseArgsConfig["options"]>;
-  /** 値が決まった中から選ぶオプション。 */
-  choices?: Readonly<Record<string, readonly string[]>>;
   /** 位置引数の数。省けば数を確かめない（コマンドの中で確かめる）。 */
   arity?: { min: number; max: number };
   /** 成功したら `--json` の成功の JSON に加える中身を返す。 */

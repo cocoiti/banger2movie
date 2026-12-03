@@ -1,8 +1,9 @@
 ---
-status: accepted
+status: superseded
 domain: cross
 summary: 手元の資料から作った動画は、upload が source-local で止め、人が script.yaml の source.url を公開後の URL に直して render をやり直す。upload に --url を足さず、upload は script.yaml・description.txt を書き換えない。2026-12-02-fetch-local-deck-folder を置き換える（手元の資料の受け取り方は引き継ぎ、「上げる前に --url で入れ直す」の方針を変える）
 related: [docs/spec/upload.md, docs/spec/fetch.md, docs/spec/video.md, docs/spec/snapshot.md, src/commands/upload.ts, src/video/description.ts]
+superseded_by: 2026-12-03-no-upload-command
 ---
 
 # 手元の資料の URL は人が script.yaml で直し、render をやり直してから upload する

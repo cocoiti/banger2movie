@@ -2,7 +2,7 @@
 
 ## 概要
 
-`banger2movie` は TypeScript で書き、npm のパッケージ `banger2movie`（コマンド名 `banger2movie`）として配る。リポジトリは public で、CI は GitHub がホストする runner（`ubuntu-latest`）で動かす。テストは外のサービス（banger.page、VOICEVOX、Gemini API、YouTube）につながず、手元で模したサーバーを使う。リポジトリと CI には秘密を置かない。
+`banger2movie` は TypeScript で書き、npm のパッケージ `banger2movie`（コマンド名 `banger2movie`）として配る。リポジトリは public で、CI は GitHub がホストする runner（`ubuntu-latest`）で動かす。テストは外のサービス（banger.page、VOICEVOX、Gemini API）につながず、手元で模したサーバーを使う。リポジトリと CI には秘密を置かない。
 
 ## 用語
 
@@ -22,8 +22,6 @@
 | `BANGER2MOVIE_GEMINI_API_URL` | Gemini API の origin | [tts.md](tts.md) |
 | `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS` | Gemini の再試行の待ちの「1 秒に当たるミリ秒」（テストで待ちを短くするため） | [tts.md](tts.md) |
 | `FFMPEG_PATH` | 動画の組み立てに使う ffmpeg（テストでは失敗するスクリプトに向ける） | [video.md](video.md) |
-| `BANGER2MOVIE_YOUTUBE_API_URL`・`BANGER2MOVIE_GOOGLE_OAUTH_URL` | YouTube Data API と Google の OAuth | [upload.md](upload.md) |
-| `BANGER2MOVIE_NO_BROWSER` | `1` のとき、upload の認可でブラウザを開かず、認可の URL を標準エラーに出すだけにする（テストで実際のブラウザを開かないため。認可の画面は模さず、テストが標準エラーの URL から `redirect_uri` と `state` を読んで受け口に結果を送る） | [upload.md](upload.md) |
 
 テスト用の資料のページは、banger.page のページと同じく、資料本体を別の origin の `iframe#deck` で読み込む形にする。
 
@@ -37,7 +35,6 @@
 - `@types/node` は最低版のメジャー（22 系）に合わせ、最低版にない API を型の上で使えないようにする。`.github/dependabot.yml` の npm の設定で、`@types/node` のメジャーの更新を無視する（`ignore` に `version-update:semver-major`）。最低版を上げるときに、`engines` と一緒に人が上げる。
 - ワークフローは `secrets` を参照しない。テストは API のキーなしで通る。
 - 受け入れテストは実際の Gemini API に接続しない。Gemini を使うテストは `BANGER2MOVIE_GEMINI_API_URL` を模したサーバー（または接続できない先）に向け、子プロセスには本物の `GEMINI_API_KEY` を渡さず、テストが決めたダミーの値（例 `test-dummy-key`）だけを渡す。
-- 受け入れテストは実際の Google・YouTube に接続しない。upload の受け入れテストの子プロセスには、`BANGER2MOVIE_YOUTUBE_API_URL` と `BANGER2MOVIE_GOOGLE_OAUTH_URL` を必ず模したサーバー（または接続できない先）に向けて渡し、認可の流れに入るテストには `BANGER2MOVIE_NO_BROWSER=1` を渡す。
 
 ### 受け入れ条件と受け入れテストの対応
 
@@ -67,7 +64,6 @@
 - **OPS-005**: `npm pack --dry-run` の中身に、`banger2movie` のコマンドの入り口のファイルと、スキルの `SKILL.md` の元になるファイルが入る
 - **OPS-006**: `.gitignore` が `.env` を外し、`.env.example` を外さない
 - **OPS-007**: 今の `acceptance/` の受け入れテストの名前の一覧を名前を確かめる関数に渡したとき、誤りが0件である
-- **OPS-008**: `BANGER2MOVIE_NO_BROWSER=1` を付け、トークンがない状態で端末から `upload --yes` を実行したとき、ブラウザを開くコマンド（テストでは `PATH` の先頭に置いた、呼ばれたことを記録する `open`・`xdg-open`）が呼ばれず、標準エラーに認可の URL が出る
 - **OPS-009**: `package.json` の `engines.node` が `>=22.12.0` で、`.github/workflows/` のテストのワークフローが `npm test` を流す Node.js の版（`node-version` と行列の値）がすべて 22 以上で、22 を含む
 - **OPS-010**: `package.json` の `devDependencies` の `@types/node` のメジャーが `engines.node` の最低版のメジャー（22）と同じで、`.github/dependabot.yml` の npm の設定が `@types/node` の `version-update:semver-major` を無視する
 - **OPS-011**: リポジトリの追跡しているファイル（`git ls-files`）のどれにも、Google の API キーの形（`AIza` に続く 35 文字の英数字・`-`・`_`）の文字列がない

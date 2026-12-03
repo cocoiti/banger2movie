@@ -94,7 +94,7 @@ describe("render", () => {
     expect(stdout).toBe("");
     expect(stderr).toContain(`動画を作りました: ${join(dir, "video.mp4")}（2.0 秒）`);
     expect(stderr).toContain(`説明欄の文章: ${join(dir, "description.txt")}`);
-    expect(stderr.endsWith("動画を確かめてから upload してください\n")).toBe(true);
+    expect(stderr.endsWith("動画を確かめてから YouTube Studio で上げてください\n")).toBe(true);
   });
 
   test("ffmpeg が見つからないときは音声を作らずに ffmpeg-not-found で終える", async () => {

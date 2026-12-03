@@ -23,7 +23,7 @@ export function assertConfigKey(key: string): asserts key is ConfigKey {
 
 /**
  * 設定のフォルダ。`$XDG_CONFIG_HOME/banger2movie`（`XDG_CONFIG_HOME` が空かなければ `$HOME/.config/banger2movie`）。
- * 設定ファイルのほか、YouTube のクライアントの情報とトークンも置く（docs/spec/upload.md の「用語」）。
+ * 設定ファイル `config.yaml` を置く。
  */
 export function configDir(env: NodeJS.ProcessEnv): string {
   const xdg = env.XDG_CONFIG_HOME;
