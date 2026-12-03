@@ -2,7 +2,7 @@
 
 ## 目的
 
-このディレクトリは、banger.page の資料から読み上げ付きの動画を作り YouTube に上げる CLI `banger2movie` が、どう振る舞うかを領域ごとに定める。実装とテストは SPEC に合わせ、受け入れ条件（ID 付きの箇条）で振る舞いを確かめる。なぜその振る舞いにしたかは [docs/adr/](../adr/README.md) に書き、企画と人間の決定は [docs/design/concept.md](../design/concept.md) にある。
+このディレクトリは、banger.page の資料から読み上げ付きの動画を作る CLI `banger2movie`（動画は人が YouTube Studio で上げる）が、どう振る舞うかを領域ごとに定める。実装とテストは SPEC に合わせ、受け入れ条件（ID 付きの箇条）で振る舞いを確かめる。なぜその振る舞いにしたかは [docs/adr/](../adr/README.md) に書き、企画と人間の決定は [docs/design/concept.md](../design/concept.md) にある。
 
 ## 初版について
 
@@ -24,8 +24,7 @@ banger2movie fetch <URL>   → 資料を取得し、スライドの画像と scr
                              （未公開の資料は手元のフォルダのパスを渡す）
 （エージェントか人が script.yaml の台本を書く）
 banger2movie render <dir>  → 台本から音声と動画（video.mp4）を作る
-（人が動画を確かめる）
-banger2movie upload <dir>  → YouTube に上げる
+（人が video.mp4 を確かめ、YouTube Studio でブラウザから上げ、description.txt を説明欄に貼る）
 ```
 
 ## 目次
@@ -37,8 +36,7 @@ banger2movie upload <dir>  → YouTube に上げる
 | [snapshot.md](snapshot.md) | `SNAP` | スライドの画像化（ストップごとの 1920x1080 の PNG） |
 | [script.md](script.md) | `SCRIPT` | 中間ファイル `script.yaml` の形と検証（`validate`、`fetch` が作る下書き） |
 | [tts.md](tts.md) | `TTS` | 読み上げ（VOICEVOX、Gemini TTS、エンジンの差し替え、音声のキャッシュ） |
-| [video.md](video.md) | `VIDEO` | 動画の組み立て（`render`、ffmpeg、説明欄の文章とクレジット） |
-| [upload.md](upload.md) | `UPLOAD` | YouTube へのアップロード（`upload`、OAuth、公開範囲、確認） |
+| [video.md](video.md) | `VIDEO` | 動画の組み立て（`render`、ffmpeg、説明欄の文章とクレジット、人が動画を上げる手順） |
 | [skill.md](skill.md) | `SKILL` | エージェント用のスキル（`skill install`・`skill uninstall`、スキルの中身） |
 | [operations.md](operations.md) | `OPS` | 開発と CI（テストでの外部サービスの模し方、受け入れテストとの対応、秘密を置かないこと、配布） |
 
@@ -51,6 +49,19 @@ banger2movie upload <dir>  → YouTube に上げる
 - 条件を消したときは、その番号を欠番にして再利用しない。条件の意味を変えるときは、古い番号を消して新しい番号を振る（文言の直しだけなら番号はそのまま）
 - 新しい領域を足すときは、新しい接頭辞を決めてこの表に加える
 - Issue・PR・テスト・ADR、コードとワークフロー（`.github/`）のコメントから条件を指すときは、この ID を使う。振る舞いのまとまりを指すときは、SPEC のファイル名と節の名前を使う（例 `tts.md` の「音声のキャッシュ」）。ID 以外の番号（`REQ-`・`AC-` など）では指さない
+
+### 退役した ID
+
+次の ID と接頭辞は使い終えた。新しい条件に再利用しない（ここでは太字にせず書く。太字の形は「SPEC にある ID」として集められるため。[operations.md](operations.md) の「受け入れ条件と受け入れテストの対応」）。
+
+| ID | 理由 |
+|---|---|
+| 接頭辞 `UPLOAD`（UPLOAD-001〜UPLOAD-027） | 人間の決定（2026-12-03）で YouTube へは人が YouTube Studio で上げることにし、`upload` コマンドと YouTube 連携を消した |
+| CLI-020 | 同じ決定で `upload` コマンドを消した |
+| OPS-008 | 同じ決定で `upload` の認可（ブラウザを開くこと）を消した |
+| CLI-018 | 同じ決定でコマンドの一覧が変わり、新しい ID（CLI-022）にした |
+| VIDEO-017 | 同じ決定で `render` の終わりの案内が変わり、新しい ID（VIDEO-022）にした |
+| SKILL-007・SKILL-014・SKILL-015 | 同じ決定でスキルの中身が変わり、新しい ID（SKILL-016・SKILL-017・SKILL-018）にした |
 
 ## 受け入れテストとの対応
 

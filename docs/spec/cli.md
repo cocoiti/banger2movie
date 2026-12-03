@@ -7,7 +7,7 @@
 ## 用語
 
 - **作業フォルダ**: 1つの資料の成果物を置くフォルダ。`script.yaml`・スライドの画像・音声・動画などが入る。中身は各領域の SPEC に書く。
-- **対象の指定 `<target>`**: `validate`・`render`・`upload` が受け取る引数。作業フォルダのパスか、`script.yaml` のパスのどちらでもよい。ディレクトリを渡したときはその中の `script.yaml` を使い、ファイルを渡したときはそのファイルを使う（ファイル名は問わない）。作業フォルダは、使う `script.yaml` のあるフォルダになる。パスが存在しないとき、またはディレクトリの中に `script.yaml` がないときは、終了コード 2、`error.code` が `target-not-found`、`error.message` に渡されたパスを含めて終わる。どのコマンドも同じ決まりで解決する。
+- **対象の指定 `<target>`**: `validate`・`render` が受け取る引数。作業フォルダのパスか、`script.yaml` のパスのどちらでもよい。ディレクトリを渡したときはその中の `script.yaml` を使い、ファイルを渡したときはそのファイルを使う（ファイル名は問わない）。作業フォルダは、使う `script.yaml` のあるフォルダになる。パスが存在しないとき、またはディレクトリの中に `script.yaml` がないときは、終了コード 2、`error.code` が `target-not-found`、`error.message` に渡されたパスを含めて終わる。どのコマンドも同じ決まりで解決する。
 - **確認**: 人に `[y/N]` で尋ね、`y` か `yes` のときだけ進めること。
 
 ## 振る舞い
@@ -19,7 +19,6 @@
 | `banger2movie fetch <URL\|パス> [--out <dir>] [--lang <言語>] [--url <URL>] [--user <名前>] [--engine voicevox\|gemini] [--speaker <名前>] [--refresh] [--force] [--yes] [--json]` | 資料（URL か手元の資料のフォルダ）を取得し、画像と `script.yaml` の下書きを作る。`--url`・`--user` は手元の資料のときだけ。`--engine`・`--speaker` は下書きの読み上げの指定 | [fetch.md](fetch.md)・[snapshot.md](snapshot.md) |
 | `banger2movie validate <target> [--json]` | `script.yaml` を検証する | [script.md](script.md) |
 | `banger2movie render <target> [--json]` | 音声と動画を作る | [tts.md](tts.md)・[video.md](video.md) |
-| `banger2movie upload <target> [--privacy private\|unlisted\|public] [--yes] [--json]` | YouTube に上げる | [upload.md](upload.md) |
 | `banger2movie skill install [--project] [--yes] [--json]` | エージェントにスキルを入れる | [skill.md](skill.md) |
 | `banger2movie skill uninstall [--project] [--json]` | スキルを外す | [skill.md](skill.md) |
 | `banger2movie config get <key> [--json]` / `config set <key> <value> [--json]` | 設定を読み書きする | この文書の「設定」 |
@@ -37,7 +36,7 @@
 | 0 | 成功 |
 | 1 | 実行中の失敗（取得の失敗、検証の失敗、外部のツールやサービスの失敗など） |
 | 2 | 使い方の誤り（知らないコマンド・オプション、引数の不足、対象が見つからない） |
-| 3 | 人の操作（確認・認可）が要るが、端末がない（標準入力が TTY でない）か `--json` のためできない。確認なら `--yes` もないとき（`error.code` は `confirmation-required`）、認可なら `authorization-required`（[upload.md](upload.md)） |
+| 3 | 人の操作（確認）が要るが、端末がない（標準入力が TTY でない）か `--json` のためできず、`--yes` もないとき（`error.code` は `confirmation-required`） |
 
 ### 出力
 
@@ -92,7 +91,7 @@
 - **CLI-015**: `validate --json` に存在しないパス、または `script.yaml` のないフォルダを渡したとき、終了コード 2 になり、標準出力が `ok` が `false`、`error.code` が `target-not-found` の JSON 1つだけになる
 - **CLI-016**: `config set voicevoxUrl http://127.0.0.1:50999` のあと `config get voicevoxUrl` を実行したとき、`http://127.0.0.1:50999` を出し、終了コード 0 になる
 - **CLI-017**: `render --json` に存在しないパス、または `script.yaml` のないフォルダを渡したとき、終了コード 2 になり、標準出力が `ok` が `false`、`error.code` が `target-not-found` の JSON 1つだけになる
-- **CLI-018**: `banger2movie --help` を実行したとき、「コマンドの一覧」の表の各コマンド名（`fetch`・`validate`・`render`・`upload`・`skill`・`config`）を含み、`generate` を含まない使い方を出し、終了コード 0 になる
 - **CLI-019**: `banger2movie generate` を実行したとき、知らないコマンドとして標準エラーに誤りを出し、終了コード 2 になる
-- **CLI-020**: `upload --json` に存在しないパス、または `script.yaml` のないフォルダを渡したとき、終了コード 2 になり、標準出力が `ok` が `false`、`error.code` が `target-not-found` の JSON 1つだけになる
 - **CLI-021**: `config set geminiModel m-config` のあと `config get geminiModel` を実行したとき、`m-config` を出し、終了コード 0 になる。`config set geminiApiKey x` を実行したとき、終了コード 2、`error.code`（`--json` 付き）が `unknown-config-key` になり、設定ファイルは変わらない
+- **CLI-022**: `banger2movie --help` を実行したとき、「コマンドの一覧」の表の各コマンド名（`fetch`・`validate`・`render`・`skill`・`config`）を含み、`upload`・`generate` を含まない使い方を出し、終了コード 0 になる
+- **CLI-023**: `banger2movie upload out/w` を実行したとき、知らないコマンドとして標準エラーに `不明なコマンド: upload` を含む誤りを出し、終了コード 2 になる。`banger2movie upload out/w --json` を実行したとき、標準出力が `ok` が `false`、`error.code` が `usage-error` の JSON 1つだけになり、終了コード 2 になる

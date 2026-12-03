@@ -2,7 +2,7 @@
 
 ## 概要
 
-`banger2movie render <target>` は、`script.yaml` だけを読んで、スライドごとの音声を作り（[tts.md](tts.md)）、スライドの画像と音声を ffmpeg でつないで動画 `video.mp4` にする。あわせて YouTube の説明欄に使う文章 `description.txt` を書く。人はアップロードの前に、この動画を手元で確かめる（[upload.md](upload.md)）。
+`banger2movie render <target>` は、`script.yaml` だけを読んで、スライドごとの音声を作り（[tts.md](tts.md)）、スライドの画像と音声を ffmpeg でつないで動画 `video.mp4` にする。あわせて YouTube の説明欄に使う文章 `description.txt` を書く。人はこの動画を手元で確かめてから、YouTube Studio で上げる（下の「動画を上げる（人の作業）」）。
 
 ## 用語
 
@@ -57,8 +57,19 @@
 
 ### 結果
 
-- 終わったら、標準エラーに `video.mp4` の絶対パス、動画の長さ（秒、小数1桁）、`動画を確かめてから upload してください` を出す。
+- 終わったら、標準エラーに `video.mp4` の絶対パス、動画の長さ（秒、小数1桁）、`動画を確かめてから YouTube Studio で上げてください` を出す。
 - `--json` のときは `{"ok": true, "video": "<video.mp4 の絶対パス>", "description": "<description.txt の絶対パス>", "duration": <秒、小数1桁>, "slides": <動画に入れたスライドの数>}` を出す。`duration` は動画の長さ（スライドの長さの合計）を小数1桁に丸めたもの。
+
+### 動画を上げる（人の作業）
+
+YouTube へは人がブラウザの YouTube Studio で上げる。`banger2movie` とスキルを入れたエージェントは YouTube に上げず、YouTube のアカウント・認可・API を扱わない。手順はリポジトリの `README.md`（英語）に書く。
+
+- 人が `video.mp4` を再生して確かめる。
+- 人が YouTube Studio でブラウザから `video.mp4` を上げ、`description.txt` の中身を説明欄に貼る。
+- 公開範囲（画面の項目名は `Visibility`）の違いを書く: `Private`（自分と招待した人だけが見られる）、`Unlisted`（リンクを知っている人が見られ、検索やチャンネルには出ない）、`Public`（だれでも見られ、検索に出る）。
+- まず `Private` か `Unlisted` で上げて、再生・字幕・説明欄を確かめてから `Public` に切り替える手順を書く。
+- YouTube の画面と仕様は変わりうるので、細部は断定せず、YouTube の公式ヘルプ（公開範囲の説明のページ）へのリンクを付ける。
+- `README.md` には、YouTube に上げるための準備（Google Cloud のプロジェクト、OAuth、クライアントの情報のファイル、API の割り当て）を書かない。
 
 ## 受け入れ条件
 
@@ -77,8 +88,9 @@
 - **VIDEO-014**: 誤りのある `script.yaml` で、かつ `FFMPEG_PATH` が存在しないパスのとき、`--json` 付きで `render` すると、`error.code` が `invalid-script` になる
 - **VIDEO-015**: VIDEO-001 の `video.mp4` を ffprobe で見ると、映像の画素の形式が `yuv420p`、音声のサンプリング周波数が 44100 Hz、チャンネル数が 2 である
 - **VIDEO-016**: VIDEO-001 を `--json` 付きで行ったとき、`video` と `description` がそれぞれ作業フォルダの `video.mp4` と `description.txt` の絶対パス、`slides` が 2、`duration` が小数1桁以下の数で ffprobe で見た長さと 0.2 秒以内で一致する
-- **VIDEO-017**: `--json` を付けずに `render` して成功したとき、標準エラーに `video.mp4` の絶対パスと `動画を確かめてから upload してください` が出る
 - **VIDEO-018**: `render` したとき、`description.txt` の全文が「説明欄の文章」の形（`source` の値とクレジットの文言を入れたもの）と一致し、末尾が改行1つで終わる
 - **VIDEO-019**: `source.url` が `local:/tmp/decks/talk` の `script.yaml` を `render` したとき、`description.txt` に `local:`・`/tmp/decks/talk`・`元の資料:` が含まれず、`source.title`・`source.author`・`@<source.user>` と `VOICEVOX:ずんだもん` が含まれる
 - **VIDEO-020**: `voice.engine: gemini` の `script.yaml` を模した Gemini で `render` したとき、`description.txt` の全文が「説明欄の文章」の形でクレジットの行が `読み上げ: Google Gemini TTS` のものと一致し、`VOICEVOX` を含まず、末尾が改行1つで終わる。`source.url` が `local:/tmp/decks/talk` のときは、`元の資料:`・`local:` を含まない
 - **VIDEO-021**: `voice.engine: gemini` で `GEMINI_API_KEY` がなく `FFMPEG_PATH` が存在しないパスのとき、`--json` 付きの `render` の `error.code` が `ffmpeg-not-found` になる。誤りのある `script.yaml` で `GEMINI_API_KEY` がないとき `invalid-script` になる。`GEMINI_API_KEY` がなく `voice.speaker` も使えない声の名前のとき `gemini-api-key-missing` になる。どれも模した Gemini への要求が0回になる
+- **VIDEO-022**: `--json` を付けずに `render` して成功したとき、標準エラーに `video.mp4` の絶対パスと `動画を確かめてから YouTube Studio で上げてください` が出て、`upload` の文字列を含まない
+- **VIDEO-023**: リポジトリの `README.md` に、`YouTube Studio`、`video.mp4` を確かめること、`description.txt` を説明欄に貼ること、`Private`・`Unlisted`・`Public` の3つの語と、まず `Private` か `Unlisted` で確かめてから `Public` にすることが書かれ、`Google Cloud`・`OAuth`・`youtube-client.json`・`quota` と `upload`（大文字と小文字を区別しない）の文字列がない
