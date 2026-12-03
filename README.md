@@ -19,7 +19,7 @@ You never need an LLM API key for the narration: the agent writes it itself. (A 
 - Node.js 22.12 or later
 - Google Chrome or Chromium (to draw the slides; set `CHROME_PATH` if it is not found)
 - ffmpeg (`brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Ubuntu)
-- a VOICEVOX engine running on your machine (see [Text-to-speech](#text-to-speech-voicevox))
+- a text-to-speech engine: a VOICEVOX engine running on your machine, or a Gemini API key (see [Choosing a voice engine](#choosing-a-voice-engine))
 - for uploading: your own Google Cloud project (see [Uploading to YouTube](#uploading-to-youtube-setup-and-limits))
 - Claude Code, to use the skill
 
@@ -48,6 +48,19 @@ In Claude Code, ask in your own words, for example:
 > Make a video from this presentation: https://banger.page/...
 
 or, for a deck that is not published yet, give the path of the deck folder. The agent runs the commands and writes the narration. You only do three things: ask, check the video, and decide whether to upload.
+
+### Choosing a voice engine
+
+Two engines can read the narration aloud. If you say nothing, the agent uses VOICEVOX. Tell the agent which one you want (and which voice), or set it yourself with `fetch --engine <voicevox|gemini> [--speaker <name>]` or `voice` in `script.yaml`.
+
+| | VOICEVOX (default) | Gemini TTS (optional) |
+|---|---|---|
+| What you need | Docker, to run the VOICEVOX engine on your machine | A Gemini API key in the `GEMINI_API_KEY` environment variable |
+| Cost | Free | Calls to the Gemini API may be billed by Google |
+| Where the text goes | Stays on your machine | The narration text of each slide is sent to Google |
+| Default voice | ずんだもん | `Kore` (default model `gemini-3.8-flash-tts`) |
+| Credit in `description.txt` | `VOICEVOX:<voice>` | `読み上げ: Google Gemini TTS` |
+| Setup | [Text-to-speech (VOICEVOX)](#text-to-speech-voicevox) | [Text-to-speech (Gemini, optional)](#text-to-speech-gemini-optional) |
 
 ### Check the result
 

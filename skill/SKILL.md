@@ -42,6 +42,12 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 - `overview` などの `skip: true` のスライドは動画に入らないので、`narration` を書かなくてよい。
 - 複数行の文章は YAML のブロックの形（`|`）で書く。
 
+## 読み上げのエンジンと声
+
+- 人が声やエンジンを指定したら、それに従う。下書きの段階なら `banger2movie fetch <資料> --engine <voicevox|gemini> --speaker <声の名前>` で指定し、取ったあとなら `script.yaml` の `voice`（`engine`・`speaker` など）を直す。
+- 指定がなければ VOICEVOX（`voice.engine` を書かない）にする。
+- `gemini` を選ぶときは、環境変数 `GEMINI_API_KEY` が設定されているかを `render` の前に確かめる（値は出力しない）。ないときは `render` する前に、人にキーの設定を頼む。Gemini の呼び出しには料金がかかることがあり、台本の文が Google に送られることも伝える。`render` が `gemini-api-key-missing` で止まったときも、人にキーの設定を頼み、設定してもらってから実行し直す。
+
 ## script.yaml の項目と決まり
 
 | 項目 | 必須 | 決まり | 既定 |
@@ -97,4 +103,5 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 - 終了コード 3 で `error.code` が `confirmation-required` のときは、`warnings` と `error.message` を人に示し、人が了承してから `--yes` を付けて実行し直す。
 - 終了コード 3 で `error.code` が `authorization-required` のときは、YouTube の認可が要る。人に端末で `banger2movie upload <dir>` を（`--json` なしで）実行して認可してもらう。
 - `render` が `tts-unavailable` で止まったときは、VOICEVOX が起動していない。`error.message` にある起動の例を人に示し、起動してもらってから実行し直す。
+- `render` が `gemini-api-key-missing` で止まったときは、`GEMINI_API_KEY` が未設定。人に環境変数の設定を頼み、設定してもらってから実行し直す。
 - `render` が `invalid-script` で止まったときは、`validate` と同じ `errors` を見て `script.yaml` を直す。
