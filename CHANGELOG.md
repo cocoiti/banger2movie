@@ -19,6 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Requires Node.js 22.12 or later.
 - `config` for settings such as `username` and `voicevoxUrl`, and `--json` output with documented exit codes.
 - `render`: Gemini API text-to-speech as an optional engine (`voice.engine: gemini`, `GEMINI_API_KEY`, `voice.instruction`, `voice.model`, `config set geminiModel`), with retries on rate limits and the `読み上げ: Google Gemini TTS` credit. `fetch` gains `--engine` and `--speaker` for the draft `voice`.
-- Docs: README compares the two voice engines (VOICEVOX and Gemini), and the skill tells the agent to follow the human's choice of engine and voice, default to VOICEVOX, and ask for `GEMINI_API_KEY` before rendering with Gemini.
+- Docs: README compares the two voice engines (VOICEVOX and Gemini), and the skill tells the agent to follow the human's choice of engine and voice, default to VOICEVOX, tell the human about cost, data sent to Google and free-tier use before choosing Gemini, have the human set `GEMINI_API_KEY`, and write the narration differently per engine.
 
 [Unreleased]: https://github.com/cocoiti/banger2movie/commits/main

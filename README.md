@@ -57,7 +57,7 @@ Two engines can read the narration aloud. If you say nothing, the agent uses VOI
 |---|---|---|
 | What you need | Docker, to run the VOICEVOX engine on your machine | A Gemini API key in the `GEMINI_API_KEY` environment variable |
 | Cost | Free | Calls to the Gemini API may be billed by Google |
-| Where the text goes | Stays on your machine | The narration text of each slide is sent to Google |
+| Where the text goes | Stays on your machine | The narration text of each slide (and `voice.instruction`) is sent to Google. On the free tier, Google may use what you send to improve its products; the paid tier is handled differently (see the [Gemini API terms](https://ai.google.dev/gemini-api/terms)) |
 | Default voice | ずんだもん | `Kore` (default model `gemini-3.8-flash-tts`) |
 | Credit in `description.txt` | `VOICEVOX:<voice>` | `読み上げ: Google Gemini TTS` |
 | Setup | [Text-to-speech (VOICEVOX)](#text-to-speech-voicevox) | [Text-to-speech (Gemini, optional)](#text-to-speech-gemini-optional) |
@@ -113,7 +113,7 @@ Audio for each slide is cached in `audio/` of the working folder; only slides wh
 
 #### Text-to-speech (Gemini, optional)
 
-Instead of VOICEVOX, you can use Google's Gemini API text-to-speech by setting `voice.engine: gemini` in `script.yaml` (or `banger2movie fetch ... --engine gemini [--speaker <voice>]` for the draft). `voice.speaker` is a Gemini voice name (default `Kore`), `voice.instruction` is an optional style instruction, and `voice.model` (or `config set geminiModel <model>`) changes the model. The API key is read only from the `GEMINI_API_KEY` environment variable. Calls to the Gemini API may be billed and are subject to Google's terms; the credit `読み上げ: Google Gemini TTS` is written to `description.txt`.
+Instead of VOICEVOX, you can use Google's Gemini API text-to-speech by setting `voice.engine: gemini` in `script.yaml` (or `banger2movie fetch ... --engine gemini [--speaker <voice>]` for the draft). `voice.speaker` is a Gemini voice name (default `Kore`), `voice.instruction` is an optional style instruction, and `voice.model` (or `config set geminiModel <model>`) changes the model. The API key is read only from the `GEMINI_API_KEY` environment variable. Calls to the Gemini API may be billed (see Google's [pricing page](https://ai.google.dev/gemini-api/docs/pricing) for the free tier and prices) and are subject to Google's terms. The narration text and `voice.instruction` are sent to Google, and on the free tier Google may use them to improve its products; the paid tier is handled differently (check the [Gemini API terms](https://ai.google.dev/gemini-api/terms)). For confidential decks, use VOICEVOX, which runs on your machine and sends nothing out. Because Gemini reads English words and numbers well, the narration can keep them as written, and the tone is set with `voice.instruction` rather than with sentence endings; the credit `読み上げ: Google Gemini TTS` is written to `description.txt`.
 
 #### Video (ffmpeg)
 
@@ -169,7 +169,8 @@ The fields and their rules are in the table in [skill/SKILL.md](skill/SKILL.md).
 
 - Write in the language of `source.lang`.
 - Do not add facts that are not in the slide's `text`, `notes` or image.
-- Keep each slide to a few sentences, in the tone of the speaker (`voice.speaker`; for the default ずんだもん, end sentences with 「〜のだ」).
+- Keep each slide to a few sentences.
+- The style depends on the engine (`voice.engine`). For `voicevox` (default), write English words, abbreviations and symbols in katakana or hiragana, since VOICEVOX often misreads them, and use the tone of the speaker (`voice.speaker`; for the default ずんだもん, end sentences with 「〜のだ」). For `gemini`, English words can stay as they are; set the tone and emotion with `voice.instruction`, not with sentence endings, and do not use ずんだもん's endings.
 - Slides with `skip: true` are not in the video and need no narration.
 - Do not change other fields unless the human asks.
 
@@ -186,6 +187,8 @@ The fields and their rules are in the table in [skill/SKILL.md](skill/SKILL.md).
 - Do not pass `--privacy unlisted` or `--privacy public` unless the human asked for it.
 - Do not delete a written `script.yaml` (`--force`) unless the human says it may be discarded.
 - Do not commit or print `youtube-client.json` or `youtube-token.json`.
+- Do not switch `voice.engine` to `gemini` unless the human asked for it and agreed after being told about the cost, that the text is sent to Google, and how the free tier may use it.
+- Do not ask for the Gemini API key, and do not write or print it (in `script.yaml`, the config, the conversation or command arguments); the human sets `GEMINI_API_KEY` in their own environment.
 
 ## Development
 
