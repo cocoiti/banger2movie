@@ -35,7 +35,7 @@
 1. `<target>` の解決（[cli.md](cli.md) の「対象の指定」）
 2. `script.yaml` の検証（`invalid-script`）と未記入（`narration-missing`）（[tts.md](tts.md) の「前提の確認」）
 3. ffmpeg があるか（`ffmpeg-not-found`）
-4. 合成が要るスライドがあれば、エンジンにつながるか（`tts-unavailable`）と話者（`speaker-not-found`）（[tts.md](tts.md)）。すべてのスライドの音声がキャッシュにあれば、エンジンにはつながない
+4. 合成が要るスライドがあれば、エンジンの前提（[tts.md](tts.md) の「前提の確認」）。`voicevox` はエンジンにつながるか（`tts-unavailable`）と話者（`speaker-not-found`）、`gemini` は API キー（`gemini-api-key-missing`）と声の名前（`speaker-not-found`）をこの順に、どちらも API に要求する前に確かめる。すべてのスライドの音声がキャッシュにあれば、エンジンにはつながず、API キーも確かめない
 
 ### 説明欄の文章
 
@@ -51,7 +51,9 @@
 ```
 
 - `source.url` が `local:` で始まるとき（手元の資料。[fetch.md](fetch.md) の「手元の資料」）は、`元の資料: <source.url>` の行を書かない（手元のパスを外に出さないため）。ほかの行はそのまま。
-- エンジンのクレジットの文言は [tts.md](tts.md) のもの（例 `VOICEVOX:ずんだもん`）。VOICEVOX とずんだもんの利用規約に従うため、必ず入れる。
+- エンジンのクレジットの文言は [tts.md](tts.md) のもので、エンジンごとに違う。必ず入れる。
+  - `voicevox`: `VOICEVOX:<話者の名前>`（例 `VOICEVOX:ずんだもん`）。VOICEVOX と話者の利用規約に従うため。
+  - `gemini`: `読み上げ: Google Gemini TTS`。合成した音声であることを見る人に示すため。VOICEVOX のクレジットは入れない。
 
 ### 結果
 
@@ -78,3 +80,5 @@
 - **VIDEO-017**: `--json` を付けずに `render` して成功したとき、標準エラーに `video.mp4` の絶対パスと `動画を確かめてから upload してください` が出る
 - **VIDEO-018**: `render` したとき、`description.txt` の全文が「説明欄の文章」の形（`source` の値とクレジットの文言を入れたもの）と一致し、末尾が改行1つで終わる
 - **VIDEO-019**: `source.url` が `local:/tmp/decks/talk` の `script.yaml` を `render` したとき、`description.txt` に `local:`・`/tmp/decks/talk`・`元の資料:` が含まれず、`source.title`・`source.author`・`@<source.user>` と `VOICEVOX:ずんだもん` が含まれる
+- **VIDEO-020**: `voice.engine: gemini` の `script.yaml` を模した Gemini で `render` したとき、`description.txt` の全文が「説明欄の文章」の形でクレジットの行が `読み上げ: Google Gemini TTS` のものと一致し、`VOICEVOX` を含まず、末尾が改行1つで終わる。`source.url` が `local:/tmp/decks/talk` のときは、`元の資料:`・`local:` を含まない
+- **VIDEO-021**: `voice.engine: gemini` で `GEMINI_API_KEY` がなく `FFMPEG_PATH` が存在しないパスのとき、`--json` 付きの `render` の `error.code` が `ffmpeg-not-found` になる。誤りのある `script.yaml` で `GEMINI_API_KEY` がないとき `invalid-script` になる。`GEMINI_API_KEY` がなく `voice.speaker` も使えない声の名前のとき `gemini-api-key-missing` になる。どれも模した Gemini への要求が0回になる
