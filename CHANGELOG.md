@@ -23,5 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - `upload` and the YouTube integration (YouTube Data API, OAuth, `youtube-client.json`): you check `video.mp4` and put it on YouTube yourself in YouTube Studio, pasting `description.txt` into the description; `render` now ends with `動画を確かめてから YouTube Studio で上げてください`, and README explains the steps and the `Private`/`Unlisted`/`Public` visibility.
+  - Files left behind: `youtube-token.json` and `youtube-client.json` in the banger2movie config folder (`$XDG_CONFIG_HOME/banger2movie`, or `~/.config/banger2movie`). Nothing reads them any more, so you can delete them by hand. To revoke the access you granted, remove banger2movie under "Third-party apps & services" in your Google Account.
 
 [Unreleased]: https://github.com/cocoiti/banger2movie/commits/main
