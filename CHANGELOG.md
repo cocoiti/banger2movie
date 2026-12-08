@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `render` (Irodori-TTS): the synthesis of one slide was cut off after about 300 seconds instead of the documented 600, and a timeout was reported as `tts-unavailable` ("the server is not running") although the server was running. `render` now waits the full 600 seconds (change it with the `BANGER2MOVIE_IRODORI_TIMEOUT_MS` environment variable, in milliseconds), and tells three failures apart: the server cannot be reached (`tts-unavailable`), the server did not answer in time (the new `tts-timeout`), and the connection broke in the middle (`tts-failed`).
 - `render` (Gemini): `voice.instruction` and the speed were read aloud at the start of every slide. They are now sent apart from the narration (Interactions API, `speech_metadata.style`), so only the narration is spoken. Only audio that was made with an instruction or a speed other than `1.0` is re-synthesized on the next `render`.
 
 ### Removed

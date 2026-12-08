@@ -5,28 +5,38 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { CliError } from "../errors.js";
+import type { TtsEngine } from "./engine.js";
+import { DECK_TIMEOUT_MS } from "../fetch/page.js";
 import { DEFAULTS, type IrodoriVoice } from "../script.js";
+import { GEMINI_TIMEOUT_MS } from "./gemini.js";
 import {
+  classifyIrodoriFailure,
   createIrodoriEngine,
   IRODORI_DEFAULT_MODEL,
   IRODORI_DEFAULT_URL,
   IRODORI_HEALTH_TIMEOUT_MS,
   IRODORI_REGISTER_TIMEOUT_MS,
   IRODORI_SYNTHESIS_TIMEOUT_MS,
+  IRODORI_TIMEOUT_MS_ENV,
+  irodoriAgentOptions,
   irodoriKeyParts,
   irodoriRequestBody,
+  irodoriTimeoutMs,
   openIrodoriEngine,
   readIrodoriReference,
   resolveIrodoriUrl,
   type IrodoriReference,
 } from "./irodori.js";
 import { HEALTH_PATH, irodoriWav, multipartOf, SPEECH_PATH, startFakeIrodori, VOICES_PATH, type FakeIrodori } from "./test-irodori.js";
+import { VOICEVOX_TIMEOUT_MS } from "./voicevox.js";
 
 const voice: IrodoriVoice = { ...DEFAULTS.irodoriVoice, model: undefined, reference: undefined };
 
 let fake: FakeIrodori;
 let stderr: string;
 let dir: string;
+/** テストが作ったエンジン（終わりに接続を閉じる）。 */
+const engines: TtsEngine[] = [];
 
 beforeEach(async () => {
   fake = await startFakeIrodori();
@@ -35,6 +45,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  await Promise.all(engines.splice(0).map((each) => each.close?.()));
   await fake.close();
   await rm(dir, { recursive: true, force: true });
 });
@@ -42,7 +53,7 @@ afterEach(async () => {
 function engine(
   options: { url?: string; timeoutMs?: number; healthTimeoutMs?: number; registerTimeoutMs?: number; reference?: IrodoriReference } = {},
 ) {
-  return createIrodoriEngine({
+  const created = createIrodoriEngine({
     url: options.url ?? fake.url,
     msPerSecond: 1,
     timeoutMs: options.timeoutMs,
@@ -53,6 +64,8 @@ function engine(
       stderr += text;
     },
   });
+  engines.push(created);
+  return created;
 }
 
 async function errorOf(promise: Promise<unknown>): Promise<CliError> {
@@ -105,6 +118,9 @@ async function withReference(name = "me.wav", styleCaption = "明るく"): Promi
   return { voice: referenced, reference };
 }
 
+const TIMED_OUT = (url: string, target: string, seconds: string) =>
+  `Irodori-TTS のサーバにはつながっていますが、${target}が ${seconds} 秒で終わりませんでした（接続先: ${url}）。サーバのログと負荷（CPU で動かすと遅くなります）を確かめてください。`;
+
 const UNAVAILABLE = (url: string) =>
   `Irodori-TTS のサーバが起動していません。サーバを起動してから、もう一度実行してください（接続先: ${url}）。起動の例: uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088`;
 
@@ -136,28 +152,254 @@ describe("タイムアウト", () => {
     expect(IRODORI_REGISTER_TIMEOUT_MS).toBe(60_000);
   });
 
-  test("参照音声の登録が時間内に返らなければ、再試行せずに tts-unavailable", async () => {
-    const { reference } = await withReference();
-    fake.voices = () => undefined;
-    const error = await errorOf(engine({ reference, registerTimeoutMs: 50 }).registerReference());
-    expect(error.code).toBe("tts-unavailable");
-    expect(error.message).toBe(UNAVAILABLE(fake.url));
+  test("参照音声の登録が待ちの時間に返らなければ、再試行せず、合成も頼まずに tts-timeout（対象と秒数を伝え、環境変数は案内しない）", async () => {
+    const { voice: referenced, reference } = await withReference();
+    fake.voices = (res) => void setTimeout(() => res.writeHead(201).end("{}"), 1000);
+    const error = await errorOf(
+      openIrodoriEngine(referenced, { env: { IRODORI_URL: fake.url }, stderr: () => undefined, reference }, { registerTimeoutMs: 200 }),
+    );
+    expect(error.code).toBe("tts-timeout");
+    expect(error.exitCode).toBe(1);
+    expect(error.message).toBe(TIMED_OUT(fake.url, "参照音声の登録", "0.2"));
+    expect(error.message).not.toContain(IRODORI_TIMEOUT_MS_ENV);
     expect(fake.to(VOICES_PATH)).toHaveLength(1);
+    expect(fake.to(SPEECH_PATH)).toHaveLength(0);
   });
 
-  test("合成の要求が時間内に返らなければ、再試行せずに tts-unavailable", async () => {
+  test("合成の要求が待ちの時間に返らなければ、再試行せずに tts-timeout（スライドの番号と秒数を伝え、環境変数を案内する）", async () => {
     fake.respond = () => undefined;
-    const error = await errorOf(engine({ timeoutMs: 50 }).synthesize("a", voice, 1));
-    expect(error.code).toBe("tts-unavailable");
-    expect(error.message).toBe(UNAVAILABLE(fake.url));
+    const error = await errorOf(engine({ timeoutMs: 1500 }).synthesize("a", voice, 3));
+    expect(error.code).toBe("tts-timeout");
+    expect(error.message).toBe(
+      `${TIMED_OUT(fake.url, "スライド 3 の合成", "1.5")}待ちを延ばすには BANGER2MOVIE_IRODORI_TIMEOUT_MS（ミリ秒）を設定してください`,
+    );
+    expect(error.message).not.toContain("起動していません");
     expect(fake.to(SPEECH_PATH)).toHaveLength(1);
   });
 
-  test("/health が時間内に返らなければ tts-unavailable", async () => {
-    fake.health = () => undefined;
-    const error = await errorOf(engine({ healthTimeoutMs: 50 }).health());
-    expect(error.code).toBe("tts-unavailable");
+  test("合成の応答の本文が待ちの時間に終わらなくても tts-timeout", async () => {
+    fake.respond = (res) => void res.writeHead(200, { "content-type": "audio/wav" }).write("RIFF");
+    const error = await errorOf(engine({ timeoutMs: 200 }).synthesize("a", voice, 1));
+    expect(error.code).toBe("tts-timeout");
+    expect(error.message).toContain("スライド 1 の合成が 0.2 秒で終わりませんでした");
+  });
+
+  test("/health が待ちの時間に返らなければ、合成を頼まずに tts-timeout（対象と秒数を伝え、環境変数は案内しない）", async () => {
+    fake.health = (res) => void setTimeout(() => res.end("{}"), 1000);
+    const error = await errorOf(openIrodoriEngine(voice, { env: { IRODORI_URL: fake.url }, stderr: () => undefined }, { healthTimeoutMs: 200 }));
+    expect(error.code).toBe("tts-timeout");
+    expect(error.message).toBe(TIMED_OUT(fake.url, "/health の応答", "0.2"));
+    expect(error.message).not.toContain(IRODORI_TIMEOUT_MS_ENV);
     expect(fake.to(HEALTH_PATH)).toHaveLength(1);
+    expect(fake.to(SPEECH_PATH)).toHaveLength(0);
+  });
+
+  test("合成の待ちを縮めても、/health と参照音声の登録の待ちは縮まない", async () => {
+    const { voice: referenced, reference } = await withReference();
+    fake.health = (res) => void setTimeout(() => res.end("{}"), 400);
+    fake.voices = (res) => void setTimeout(() => res.writeHead(201).end("{}"), 400);
+    const created = engine({ timeoutMs: 200, reference });
+    await created.health();
+    await created.registerReference();
+    fake.respond = (res) => void setTimeout(() => res.end(irodoriWav(1)), 50);
+    expect((await created.synthesize("a", referenced, 1)).duration).toBe(1);
+  });
+
+  test("待ちの秒数は、整数ならそのまま、そうでなければ小数第 1 位に丸める", async () => {
+    fake.respond = () => undefined;
+    expect((await errorOf(engine({ timeoutMs: 1000 }).synthesize("a", voice, 1))).message).toContain("の合成が 1 秒で");
+    expect((await errorOf(engine({ timeoutMs: 1250 }).synthesize("a", voice, 1))).message).toContain("の合成が 1.3 秒で");
+  });
+});
+
+describe("irodoriTimeoutMs", () => {
+  test.each([undefined, "", "0", "-5", "1.5", "abc", " 5000", "1e3"])("%j は 600 000 ミリ秒", (value) => {
+    expect(irodoriTimeoutMs(value === undefined ? {} : { [IRODORI_TIMEOUT_MS_ENV]: value })).toBe(600_000);
+  });
+
+  test("数字だけで 1 以上ならその値で、先頭の 0 は許す", () => {
+    expect(IRODORI_TIMEOUT_MS_ENV).toBe("BANGER2MOVIE_IRODORI_TIMEOUT_MS");
+    expect(irodoriTimeoutMs({ [IRODORI_TIMEOUT_MS_ENV]: "1" })).toBe(1);
+    expect(irodoriTimeoutMs({ [IRODORI_TIMEOUT_MS_ENV]: "005000" })).toBe(5_000);
+    expect(irodoriTimeoutMs({ [IRODORI_TIMEOUT_MS_ENV]: "900000" })).toBe(900_000);
+  });
+
+  test("タイマーが扱えない大きな値は 2 147 483 647 ミリ秒にする", () => {
+    expect(irodoriTimeoutMs({ [IRODORI_TIMEOUT_MS_ENV]: "2147483648" })).toBe(2_147_483_647);
+    expect(irodoriTimeoutMs({ [IRODORI_TIMEOUT_MS_ENV]: "99999999999999999999" })).toBe(2_147_483_647);
+  });
+
+  test("再試行の待ちの環境変数は、合成の待ちに掛からない", () => {
+    expect(irodoriTimeoutMs({ [IRODORI_TIMEOUT_MS_ENV]: "1500", BANGER2MOVIE_IRODORI_RETRY_WAIT_MS: "1" })).toBe(1500);
+  });
+});
+
+describe("irodoriAgentOptions", () => {
+  const timeouts = { timeoutMs: 600_000, healthTimeoutMs: 30_000, registerTimeoutMs: 60_000 };
+
+  test("ヘッダーの待ちと本文の待ちを、要求ごとの待ちのうち最も長いものにする", () => {
+    expect(irodoriAgentOptions(timeouts)).toEqual({ headersTimeout: 600_000, bodyTimeout: 600_000 });
+    expect(irodoriAgentOptions({ ...timeouts, timeoutMs: 1_500 })).toEqual({ headersTimeout: 60_000, bodyTimeout: 60_000 });
+    expect(irodoriAgentOptions({ ...timeouts, timeoutMs: 900_000 })).toEqual({ headersTimeout: 900_000, bodyTimeout: 900_000 });
+    expect(irodoriAgentOptions({ timeoutMs: 1_500, healthTimeoutMs: 30_000, registerTimeoutMs: 200 }).headersTimeout).toBe(30_000);
+  });
+
+  test("接続を始めるときの待ち（connectTimeout）は指定しない", () => {
+    for (const timeoutMs of [600_000, 1_500, 900_000]) {
+      expect(irodoriAgentOptions({ ...timeouts, timeoutMs })).not.toHaveProperty("connectTimeout");
+    }
+  });
+});
+
+describe("組み込みの fetch で送る要求の待ち", () => {
+  test("VOICEVOX・Gemini・資料の取得の待ちは、通信の層の既定の上限（300 秒）より短い", () => {
+    for (const timeoutMs of [VOICEVOX_TIMEOUT_MS, GEMINI_TIMEOUT_MS, DECK_TIMEOUT_MS]) {
+      expect(timeoutMs).toBeGreaterThan(0);
+      expect(timeoutMs).toBeLessThan(300_000);
+    }
+  });
+});
+
+/** `cause` を持つ、fetch が投げる形の誤り。 */
+function fetchFailed(cause: unknown, message = "fetch failed"): TypeError {
+  return new TypeError(message, { cause });
+}
+
+function withCode(code: string, message = "x"): Error {
+  return Object.assign(new Error(message), { code });
+}
+
+describe("classifyIrodoriFailure", () => {
+  test("name が TimeoutError の誤りと、cause の name が TimeoutError の誤りは時間切れ", () => {
+    expect(classifyIrodoriFailure(new DOMException("The operation was aborted due to timeout", "TimeoutError"))).toBe("timeout");
+    expect(classifyIrodoriFailure(fetchFailed(new DOMException("timeout", "TimeoutError")))).toBe("timeout");
+  });
+
+  test.each(["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"])("cause.code が %s の誤りは時間切れ", (code) => {
+    expect(classifyIrodoriFailure(fetchFailed(withCode(code)))).toBe("timeout");
+  });
+
+  test.each(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "ERR_INVALID_URL"])(
+    "cause.code が %s の誤りはつながらない",
+    (code) => {
+      expect(classifyIrodoriFailure(fetchFailed(withCode(code)))).toBe("unavailable");
+    },
+  );
+
+  test("誤りそのものの code が ERR_INVALID_URL ならつながらない", () => {
+    expect(classifyIrodoriFailure(withCode("ERR_INVALID_URL", "Invalid URL"))).toBe("unavailable");
+  });
+
+  test("cause が AggregateError のときは、その code と、中の誤りのどれかの code を見る", () => {
+    const inner = [withCode("EADDRNOTAVAIL"), withCode("ECONNREFUSED")];
+    expect(classifyIrodoriFailure(fetchFailed(new AggregateError(inner, "connect failed")))).toBe("unavailable");
+    expect(classifyIrodoriFailure(fetchFailed(Object.assign(new AggregateError([]), { code: "ECONNREFUSED" })))).toBe("unavailable");
+    expect(classifyIrodoriFailure(fetchFailed(new AggregateError([withCode("ECONNRESET")])))).toBe("broken");
+  });
+
+  test.each(["bad port", "unknown scheme"])("cause.message が %s の誤り（送る前に拒まれる URL）はつながらない", (message) => {
+    expect(classifyIrodoriFailure(fetchFailed(new Error(message)))).toBe("unavailable");
+  });
+
+  test.each(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"])("cause.code が %s の誤りは途中で切れた", (code) => {
+    expect(classifyIrodoriFailure(fetchFailed(withCode(code), "terminated"))).toBe("broken");
+  });
+
+  test("cause のない Error と、誤りでない値は途中で切れた（つながらないに寄せない）", () => {
+    expect(classifyIrodoriFailure(new Error("boom"))).toBe("broken");
+    expect(classifyIrodoriFailure(fetchFailed(new Error("bad port number")))).toBe("broken");
+    expect(classifyIrodoriFailure(withCode("ECONNREFUSED"))).toBe("broken");
+    expect(classifyIrodoriFailure("boom")).toBe("broken");
+    expect(classifyIrodoriFailure(undefined)).toBe("broken");
+  });
+
+  test("cause は1段だけたどる", () => {
+    expect(classifyIrodoriFailure(fetchFailed(fetchFailed(withCode("ECONNREFUSED"))))).toBe("broken");
+    expect(classifyIrodoriFailure(fetchFailed(fetchFailed(new DOMException("timeout", "TimeoutError"))))).toBe("broken");
+  });
+
+  test("時間切れとつながらないの両方に当たるときは時間切れ（表を上から当てはめる）", () => {
+    const timeout = Object.assign(new DOMException("timeout", "TimeoutError"), { cause: withCode("ECONNREFUSED") });
+    expect(classifyIrodoriFailure(timeout)).toBe("timeout");
+  });
+});
+
+describe("通信の失敗", () => {
+  const BROKEN = (target: string, reason: string) =>
+    `Irodori-TTS のサーバとの通信が途中で切れました（${target}。原因: ${reason}）。サーバが落ちていないか、ログを確かめてください`;
+
+  test("合成の応答の途中で接続が壊れたら、再試行せずに tts-failed（対象と原因を伝える）", async () => {
+    fake.respond = (res) => {
+      res.writeHead(200, { "content-type": "audio/wav", "content-length": "1000" });
+      res.write("RIFF");
+      setTimeout(() => res.socket?.destroy(), 20);
+    };
+    const error = await errorOf(engine().synthesize("a", voice, 1));
+    expect(error.code).toBe("tts-failed");
+    expect(error.exitCode).toBe(1);
+    expect(error.message).toBe(BROKEN("スライド 1 の合成", "UND_ERR_SOCKET"));
+    expect(fake.to(SPEECH_PATH)).toHaveLength(1);
+  });
+
+  test("合成の要求に何も返さず接続が壊れたら、再試行せずに tts-failed", async () => {
+    fake.respond = (res) => void res.socket?.destroy();
+    const error = await errorOf(engine().synthesize("a", voice, 2));
+    expect(error.code).toBe("tts-failed");
+    expect(error.message).toContain("途中で切れました（スライド 2 の合成。原因: ");
+    expect(error.message).not.toContain("起動していません");
+    expect(error.message).not.toContain("つながっています");
+    expect(fake.to(SPEECH_PATH)).toHaveLength(1);
+  });
+
+  test("/health と参照音声の登録の途中で接続が壊れても tts-failed で、対象が変わる", async () => {
+    const { reference } = await withReference();
+    fake.health = (res) => void res.socket?.destroy();
+    fake.voices = (res) => void res.socket?.destroy();
+    const health = await errorOf(engine().health());
+    expect(health.code).toBe("tts-failed");
+    expect(health.message).toContain("途中で切れました（/health の応答。原因: ");
+    const register = await errorOf(engine({ reference }).registerReference());
+    expect(register.code).toBe("tts-failed");
+    expect(register.message).toContain("途中で切れました（参照音声の登録。原因: ");
+    expect(fake.to(VOICES_PATH)).toHaveLength(1);
+  });
+
+  test("つながらない先は、/health でも合成でも tts-unavailable で、接続先と起動の例を伝える", async () => {
+    const url = await closedUrl();
+    for (const failing of [engine({ url }).health(), engine({ url }).synthesize("a", voice, 1)]) {
+      const error = await errorOf(failing);
+      expect(error.code).toBe("tts-unavailable");
+      expect(error.message).toBe(UNAVAILABLE(url));
+    }
+  });
+
+  test.each(["http://127.0.0.1:1", "htp://127.0.0.1:8088", "not a url"])("送る前に拒まれる URL %s は tts-unavailable", async (url) => {
+    const error = await errorOf(engine({ url }).health());
+    expect(error.code).toBe("tts-unavailable");
+    expect(error.message).toBe(UNAVAILABLE(url));
+    expect(fake.requests).toHaveLength(0);
+  });
+});
+
+describe("close", () => {
+  test("閉じたあとは要求を送らず、2回閉じてもよい", async () => {
+    const created = engine();
+    await created.health();
+    await created.close();
+    await created.close();
+    await expect(created.health()).rejects.toBeInstanceOf(CliError);
+    expect(fake.to(HEALTH_PATH)).toHaveLength(1);
+  });
+
+  test("応答を待っている要求があっても、待たずに閉じる", async () => {
+    fake.respond = () => undefined;
+    const created = engine({ timeoutMs: 60_000 });
+    const pending = errorOf(created.synthesize("a", voice, 1));
+    await expect.poll(() => fake.to(SPEECH_PATH).length).toBe(1);
+    const started = Date.now();
+    await created.close();
+    expect((await pending).code).toBe("tts-failed");
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 });
 
@@ -507,6 +749,13 @@ describe("health", () => {
 });
 
 describe("openIrodoriEngine", () => {
+  /** エンジンを開き、テストの終わりに閉じるよう覚えておく。 */
+  async function open(...args: Parameters<typeof openIrodoriEngine>): Promise<TtsEngine> {
+    const opened = await openIrodoriEngine(...args);
+    engines.push(opened);
+    return opened;
+  }
+
   const context = (env: NodeJS.ProcessEnv) => ({
     env: { XDG_CONFIG_HOME: dir, ...env },
     stderr: (text: string) => {
@@ -515,7 +764,7 @@ describe("openIrodoriEngine", () => {
   });
 
   test("開くときに /health を1回だけ確かめ、合成のたびには確かめない", async () => {
-    const opened = await openIrodoriEngine(voice, context({ IRODORI_URL: `${fake.url}/` }));
+    const opened = await open(voice, context({ IRODORI_URL: `${fake.url}/` }));
     await opened.synthesize("a", voice, 1);
     await opened.synthesize("b", voice, 2);
     expect(fake.to(HEALTH_PATH)).toHaveLength(1);
@@ -530,7 +779,7 @@ describe("openIrodoriEngine", () => {
   });
 
   test("IRODORI_API_KEY があっても読まず、Authorization を付けない", async () => {
-    const opened = await openIrodoriEngine(voice, context({ IRODORI_URL: fake.url, IRODORI_API_KEY: "test-dummy-key" }));
+    const opened = await open(voice, context({ IRODORI_URL: fake.url, IRODORI_API_KEY: "test-dummy-key" }));
     await opened.synthesize("a", voice, 1);
     expect(fake.requests).toHaveLength(2);
     for (const request of fake.requests) {
@@ -541,7 +790,7 @@ describe("openIrodoriEngine", () => {
 
   test("参照音声があれば、/health のあと、合成の前に1回だけ登録し、登録した声で合成する", async () => {
     const { voice: referenced, reference } = await withReference();
-    const opened = await openIrodoriEngine(referenced, { ...context({ IRODORI_URL: fake.url }), reference });
+    const opened = await open(referenced, { ...context({ IRODORI_URL: fake.url }), reference });
     await opened.synthesize("a", referenced, 1);
     await opened.synthesize("b", referenced, 2);
     expect(fake.requests.map((request) => [request.method, request.url])).toEqual([
@@ -581,9 +830,20 @@ describe("openIrodoriEngine", () => {
     expect(fake.requests).toHaveLength(0);
   });
 
+  test("合成の待ちは BANGER2MOVIE_IRODORI_TIMEOUT_MS から読み、/health と登録の待ちは変えない", async () => {
+    const { voice: referenced, reference } = await withReference();
+    fake.health = (res) => void setTimeout(() => res.end("{}"), 400);
+    fake.voices = (res) => void setTimeout(() => res.writeHead(201).end("{}"), 400);
+    fake.respond = () => undefined;
+    const opened = await open(referenced, { ...context({ IRODORI_URL: fake.url, [IRODORI_TIMEOUT_MS_ENV]: "200" }), reference });
+    const error = await errorOf(opened.synthesize("a", referenced, 1));
+    expect(error.code).toBe("tts-timeout");
+    expect(error.message).toContain("スライド 1 の合成が 0.2 秒で終わりませんでした");
+  });
+
   test("再試行の待ちは BANGER2MOVIE_IRODORI_RETRY_WAIT_MS を 1 秒に当たるミリ秒として掛ける", async () => {
     fake.respond = (res, index) => (index === 0 ? res.writeHead(503).end() : res.end(irodoriWav(1)));
-    const opened = await openIrodoriEngine(voice, context({ IRODORI_URL: fake.url, BANGER2MOVIE_IRODORI_RETRY_WAIT_MS: "1" }));
+    const opened = await open(voice, context({ IRODORI_URL: fake.url, BANGER2MOVIE_IRODORI_RETRY_WAIT_MS: "1" }));
     const started = Date.now();
     await opened.synthesize("a", voice, 1);
     expect(Date.now() - started).toBeLessThan(2000);

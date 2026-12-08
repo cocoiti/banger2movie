@@ -8,6 +8,9 @@ updates:
       # @types/node は engines.node の最低版のメジャーに合わせ、最低版を上げるときに人が上げる
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # undici は engines.node の最低版で動くメジャー（7 系）に合わせ、最低版を上げるときに人が上げる
+      - dependency-name: undici
+        update-types: ["version-update:semver-major"]
       # typescript-eslint が TypeScript 7 に対応するまでメジャーを上げない
       - dependency-name: typescript
         update-types: ["version-update:semver-major"]
