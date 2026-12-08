@@ -37,11 +37,19 @@
 | 1 | 実行中の失敗（取得の失敗、検証の失敗、外部のツールやサービスの失敗など） |
 | 2 | 使い方の誤り（知らないコマンド・オプション、引数の不足、対象が見つからない） |
 | 3 | 人の操作（確認）が要るが、端末がない（標準入力が TTY でない）か `--json` のためできず、`--yes` もないとき（`error.code` は `confirmation-required`） |
+| 130 | `render` が SIGINT で止められた（下の「シグナルで止められたとき」） |
+| 143 | `render` が SIGTERM で止められた（同上） |
+
+### シグナルで止められたとき
+
+- `render` が実行中に SIGINT（端末の Ctrl+C）か SIGTERM を受けたときは、後始末（[video.md](video.md) の「動画」、[tts.md](tts.md) の「音声のキャッシュ」）をしてから、シグナルの慣例の終了コード（128 ＋ シグナルの番号）で終わる。SIGINT は 130、SIGTERM は 143。`render` のどの段（確認・音声・動画）で受けても同じ。
+- このとき標準出力には何も出さない。`--json` のときも JSON を出さない（成功の形も失敗の形も出さない）。
+- ほかのコマンド（`fetch`・`validate`・`skill`・`config`）は、シグナルを受けたときの後始末と終了コードを決めない。
 
 ### 出力
 
 - 進み具合や注意など人に向けた文章は標準エラーに出す。
-- `--json` のときは、標準出力に JSON をちょうど1つ出し、ほかには何も出さない。形は成功なら `{"ok": true, ...}`（中身は各コマンドの SPEC）、失敗なら `{"ok": false, "error": {"code": "<英小文字とハイフンの識別子>", "message": "<説明>"}}`。注意があるときは、成功・失敗にかかわらず `"warnings": ["<文言>", ...]` を加える。
+- `--json` のときは、標準出力に JSON をちょうど1つ出し、ほかには何も出さない（シグナルで止められたときだけは JSON も出さない。上の「シグナルで止められたとき」）。形は成功なら `{"ok": true, ...}`（中身は各コマンドの SPEC）、失敗なら `{"ok": false, "error": {"code": "<英小文字とハイフンの識別子>", "message": "<説明>"}}`。注意があるときは、成功・失敗にかかわらず `"warnings": ["<文言>", ...]` を加える。
 - `--json` のときも、注意の文言は標準エラーにも出す（[fetch.md](fetch.md) の「他人の資料かもしれないときの注意」は必ず人の目に触れるようにするため）。
 - `--json` のとき、または標準入力が TTY でないときは確認を尋ねない。確認が必要な場面で `--yes` がなければ、終了コード 3、`error.code` が `confirmation-required` で終わる（`--json` でないときは、その旨を標準エラーに出す）。
 - 確認を省くオプションは、どのコマンドでも `--yes` にそろえる。
@@ -96,3 +104,4 @@
 - **CLI-022**: `banger2movie --help` を実行したとき、「コマンドの一覧」の表の各コマンド名（`fetch`・`validate`・`render`・`skill`・`config`）を含み、`upload`・`generate` を含まない使い方を出し、終了コード 0 になる
 - **CLI-023**: `banger2movie upload out/w` を実行したとき、知らないコマンドとして標準エラーに `不明なコマンド: upload` を含む誤りを出し、終了コード 2 になる。`banger2movie upload out/w --json` を実行したとき、標準出力が `ok` が `false`、`error.code` が `usage-error` の JSON 1つだけになり、終了コード 2 になる
 - **CLI-024**: `config set irodoriUrl http://127.0.0.1:1` のあと `config get irodoriUrl` を実行したとき、`http://127.0.0.1:1` を出し、終了コード 0 になる。`config set irodoriApiKey x` と `config set irodoriModel x` を実行したとき、それぞれ終了コード 2、`error.code`（`--json` 付き）が `unknown-config-key` になり、設定ファイルは変わらない
+- **CLI-025**: 長く待つ模した ffmpeg で `render --json` を始め、ffmpeg が起動したあとに `render` のプロセスだけへ SIGINT を送ったとき、終了コード 130 で終わり、標準出力が空である。SIGTERM を送ったときは、終了コード 143 で終わり、標準出力が空である
