@@ -36,7 +36,7 @@
 1. `<target>` の解決（[cli.md](cli.md) の「対象の指定」）
 2. `script.yaml` の検証（`invalid-script`）と未記入（`narration-missing`）（[tts.md](tts.md) の「前提の確認」）
 3. ffmpeg があるか（`ffmpeg-not-found`）
-4. 合成が要るスライドがあれば、エンジンの前提（[tts.md](tts.md) の「前提の確認」）。`voicevox` はエンジンにつながるか（`tts-unavailable`）と話者（`speaker-not-found`）、`gemini` は API キー（`gemini-api-key-missing`）と声の名前（`speaker-not-found`）をこの順に、どちらも API に要求する前に確かめる。`irodori` はサーバにつながるか（`GET /health`。つながらなければ `tts-unavailable`、応答が時間切れなら `tts-timeout`、応答の途中で切れたときと 4xx・5xx のときは `tts-failed`）を確かめ、参照音声があれば続けてサーバに登録する（[tts.md](tts.md) の「参照音声」）。`voice.firstSlideAsReference` が `true` のときの登録は、音声を作る途中で行う（[tts.md](tts.md) の「1 枚目の音声を参照音声にする」）。すべてのスライドの音声がキャッシュにあれば、エンジンにはつながず、API キーも確かめない
+4. 合成が要るスライドがあれば、エンジンの前提（[tts.md](tts.md) の「前提の確認」）。`voicevox` はエンジンにつながるか（`tts-unavailable`）と話者（`speaker-not-found`）、`gemini` は API キー（`gemini-api-key-missing`）と声の名前（`speaker-not-found`）をこの順に、どちらも API に要求する前に確かめる。`irodori` はサーバにつながるか（`GET /health`。つながらなければ `tts-unavailable`、応答が時間切れなら `tts-timeout`、応答の途中で切れたときと 4xx・5xx のときは `tts-failed`）を確かめ、参照音声があれば続けてサーバに登録する（[tts.md](tts.md) の「参照音声」）。`voice.firstSlideAsReference` が `true` のとき（省いて既定で `true` のときを含む）の登録は、音声を作る途中で行う（[tts.md](tts.md) の「1 枚目の音声を参照音声にする」）。すべてのスライドの音声がキャッシュにあれば、エンジンにはつながず、API キーも確かめない
 
 ### 説明欄の文章
 
