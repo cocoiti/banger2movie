@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `fetch`: when the browser is found but cannot be started (`browser-failed`), standard error now also shows three lines of guidance (set `CHROME_PATH` to another Chrome; it may not start as root or in a container where the sandbox is unavailable; on Ubuntu the snap Chromium may not start, so install the Google Chrome .deb). With `--json` the guidance still goes to standard error. The browser is always started with its sandbox on. When no browser is found, the Ubuntu line now says to download the Google Chrome .deb from https://www.google.com/chrome/ and install it with `sudo apt install ./<the .deb>` (it was `sudo apt install chromium-browser`).
+
 - `render` (Gemini): on a requests-per-minute rate limit (HTTP 429), `render` now waits for the time Google asks for plus one second (61 seconds when none is given) and continues, up to three times, printing `Gemini の 1 分あたりの要求数の上限に達しました。<秒>秒待って続けます（<回数>/3）` to standard error. The daily limit (a `quotaId` with `PerDay`, or a wait longer than 65 seconds) stops at once with `tts-quota-exceeded`, and the message says that today's free tier is used up, the local time from which to run again, and that the next `render` continues from the slides already made. Retries on 500 and 503 are unchanged.
 
 - Dependencies: `undici` is now a dependency (used for the Irodori-TTS requests). When you update a clone, run `npm ci` before `npm run build`, or the build fails with `Cannot find module`.

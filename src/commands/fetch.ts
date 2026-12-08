@@ -3,7 +3,7 @@ import { basename, join, resolve } from "node:path";
 import { configPath, readConfig, resolveUsername } from "../config.js";
 import { confirm } from "../confirm.js";
 import { CliError, ExitCode, UsageError } from "../errors.js";
-import { findChrome } from "../fetch/chrome.js";
+import { BROWSER_FAILED, BROWSER_NOT_FOUND, findChrome } from "../fetch/chrome.js";
 import { writeFileAtomic } from "../files.js";
 import { commitSlides, hasAllSlides, readCachedLocalSource, readCachedSource, type CachedSource } from "../fetch/cache.js";
 import { readDeck, type Deck, type DeckStop } from "../fetch/deck-text.js";
@@ -138,7 +138,7 @@ async function fetchPublished({ io, out, values, json, yes }: CommandContext, ta
     out.info(`保存した資料本体と画像を使います: ${join(workDir, SOURCE_DIR)}`);
   } else {
     out.info(`資料のページを開いています: ${canonicalUrl(resolved)}`);
-    const page = await openDeckPage({ chromePath, url: pageUrl(resolved, io.env, requestedLang) });
+    const page = await withBrowserHints(io, json, () => openDeckPage({ chromePath, url: pageUrl(resolved, io.env, requestedLang) }));
     ({ info, stops } = await drawAndSave(workDir, page, requestedLang, io.env, (text) => out.info(text), warn, ({ lang }) => ({
       url: canonicalUrl({ ...resolved, version: page.meta.version }),
       user: ref.user,
@@ -198,7 +198,7 @@ async function fetchLocal({ io, out, values, json }: CommandContext, target: str
       const entryUrl = new URL(`/${encodeURIComponent(deck.entry)}`, server.origin);
       if (requestedLang !== undefined) entryUrl.searchParams.set("lang", requestedLang);
       out.info(`手元の資料を開いています: ${join(deck.dir, deck.entry)}`);
-      const page = await openLocalDeck({ chromePath, url: entryUrl.toString() });
+      const page = await withBrowserHints(io, json, () => openLocalDeck({ chromePath, url: entryUrl.toString() }));
       ({ info, stops } = await drawAndSave(workDir, page, requestedLang, io.env, (text) => out.info(text), warn, makeInfo));
     } finally {
       await server.close();
@@ -255,12 +255,21 @@ async function checkNoScript(workDir: string, values: OptionValues): Promise<voi
   }
 }
 
-async function locateChrome(io: Io, json: boolean): Promise<string> {
+function locateChrome(io: Io, json: boolean): Promise<string> {
+  return withBrowserHints(io, json, () => findChrome({ env: io.env, platform: process.platform }));
+}
+
+/**
+ * ブラウザの誤り（見つからない・起動できない）の案内は、`--json` のときも人の目に触れるよう標準エラーに出す
+ * （`--json` でなければ、誤りの文言として標準エラーに出る）。ほかの誤りはそのまま投げる。
+ */
+async function withBrowserHints<T>(io: Io, json: boolean, action: () => Promise<T>): Promise<T> {
   try {
-    return await findChrome({ env: io.env, platform: process.platform });
+    return await action();
   } catch (error) {
-    // 入れ方は --json のときも人の目に触れるよう標準エラーに出す。
-    if (json && error instanceof CliError) io.stderr(`${error.message}\n`);
+    if (json && error instanceof CliError && (error.code === BROWSER_NOT_FOUND || error.code === BROWSER_FAILED)) {
+      io.stderr(`${error.message}\n`);
+    }
     throw error;
   }
 }

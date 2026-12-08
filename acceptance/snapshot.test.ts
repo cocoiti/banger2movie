@@ -1,4 +1,4 @@
-import { access, mkdir, readdir, rm, stat, utimes } from "node:fs/promises";
+import { access, chmod, mkdir, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { Socket } from "node:net";
 import type { AddressInfo } from "node:net";
@@ -206,6 +206,82 @@ describe("描けなかったとき", () => {
       expect(await snapshot()).toEqual(before);
     },
     BROWSER_TIMEOUT * 2,
+  );
+});
+
+describe("ブラウザを起動できないとき・見つからないとき", () => {
+  async function failingChrome(): Promise<string> {
+    const path = join(sandbox.root, "failing-chrome.sh");
+    await writeFile(path, "#!/bin/sh\nexit 1\n");
+    await chmod(path, 0o755);
+    return path;
+  }
+  const treeOf = async (): Promise<string[]> => {
+    const names = [...(await readdir(work, { recursive: true }))].sort();
+    return Promise.all(names.map(async (name) => `${name}:${(await stat(join(work, name))).mtimeMs}`));
+  };
+
+  test(
+    "SNAP-012: すぐ終わるブラウザは browser-failed で 1、script.yaml と slides/ を作らない",
+    async () => {
+      await mkdir(work, { recursive: true });
+      const result = await fetchDeck("https://banger.page/alice/three/v/1", ["--json"], { CHROME_PATH: await failingChrome() });
+      expect(result.code, result.stderr).toBe(1);
+      const json = parseSingleJson(result.stdout) as { error: { code: string; message: string } };
+      expect(json.error.code).toBe("browser-failed");
+      expect(json.error.message.startsWith("ブラウザを起動できませんでした（")).toBe(true);
+      expect(await exists(join(work, "script.yaml"))).toBe(false);
+      expect(await exists(join(work, "slides"))).toBe(false);
+    },
+    BROWSER_TIMEOUT,
+  );
+
+  test(
+    "SNAP-012: 前回の作業フォルダがあるとき、--force で起動できなくてもその中身は変わらない",
+    async () => {
+      expect((await fetchDeck("https://banger.page/alice/three/v/1")).code).toBe(0);
+      const before = await treeOf();
+      const result = await fetchDeck("https://banger.page/alice/three/v/2", ["--force", "--json"], { CHROME_PATH: await failingChrome() });
+      expect(result.code, result.stderr).toBe(1);
+      const json = parseSingleJson(result.stdout) as { error: { code: string; message: string } };
+      expect(json.error.code).toBe("browser-failed");
+      expect(json.error.message.startsWith("ブラウザを起動できませんでした（")).toBe(true);
+      expect(await treeOf()).toEqual(before);
+    },
+    BROWSER_TIMEOUT * 2,
+  );
+
+  test(
+    "SNAP-013: 起動できないとき --json あり・なしで標準エラーに案内が出て、--json の標準出力は JSON 1つ",
+    async () => {
+      const env = { CHROME_PATH: await failingChrome() };
+      for (const extra of [["--json"], []]) {
+        const result = await fetchDeck("https://banger.page/alice/three/v/1", extra, env);
+        expect(result.code, result.stderr).toBe(1);
+        expect(result.stderr).toContain("CHROME_PATH で別の Chrome を指定できます");
+        expect(result.stderr).toContain("root やコンテナなど、サンドボックスが使えない環境では起動できないことがあります");
+        if (extra.length > 0) parseSingleJson(result.stdout);
+      }
+    },
+    BROWSER_TIMEOUT * 2,
+  );
+
+  test(
+    "SNAP-006 SNAP-014: ブラウザが見つからないとき browser-not-found で 1、Google Chrome の .deb の入れ方が出て chromium-browser の apt は出ない",
+    async () => {
+      const env = { CHROME_PATH: join(sandbox.root, "no-such-chrome") };
+      for (const extra of [["--json"], []]) {
+        const result = await fetchDeck("https://banger.page/alice/three/v/1", extra, env);
+        expect(result.code, result.stderr).toBe(1);
+        if (extra.length > 0) {
+          expect((parseSingleJson(result.stdout) as { error: { code: string } }).error.code).toBe("browser-not-found");
+        }
+        expect(result.stderr).toContain("Ubuntu: https://www.google.com/chrome/ から Google Chrome の .deb を落として");
+        expect(result.stderr).toContain("CHROME_PATH で場所を指定できます");
+        expect(result.stderr).not.toContain("sudo apt install chromium-browser");
+      }
+    },
+    BROWSER_TIMEOUT,
   );
 });
 

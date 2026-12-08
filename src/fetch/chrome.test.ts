@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { CliError } from "../errors.js";
-import { findChrome, MACOS_CHROME } from "./chrome.js";
+import { browserFailed, findChrome, MACOS_CHROME } from "./chrome.js";
 
 function fakeFs(...executables: string[]) {
   const set = new Set(executables);
@@ -70,7 +70,24 @@ describe("findChrome", () => {
   test("SNAP-006: どこにもなければ入れ方を添えて browser-not-found", async () => {
     const error = await expectNotFound(findChrome({ env: { PATH: "/usr/bin" }, platform: "linux", isExecutable: fakeFs() }));
     expect(error.message).toContain("macOS: Google Chrome を入れてください");
-    expect(error.message).toContain("Ubuntu: sudo apt install chromium-browser");
+    expect(error.message).toContain(
+      "Ubuntu: https://www.google.com/chrome/ から Google Chrome の .deb を落として、sudo apt install ./<落とした .deb> で入れてください",
+    );
+    expect(error.message).not.toContain("sudo apt install chromium-browser");
+  });
+});
+
+describe("browserFailed", () => {
+  test("ブラウザのパスと理由で始め、案内の3行を続ける。終了コード 1 の browser-failed", () => {
+    const error = browserFailed("/opt/chrome", "No usable sandbox!");
+    expect(error.code).toBe("browser-failed");
+    expect(error.exitCode).toBe(1);
+    expect(error.message.split("\n")).toEqual([
+      "ブラウザを起動できませんでした（/opt/chrome）: No usable sandbox!",
+      "CHROME_PATH で別の Chrome を指定できます",
+      "root やコンテナなど、サンドボックスが使えない環境では起動できないことがあります",
+      "Ubuntu: snap 版の Chromium は起動できないことがあります。https://www.google.com/chrome/ から Google Chrome の .deb を入れてください",
+    ]);
   });
 });
 
