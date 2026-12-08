@@ -43,6 +43,8 @@ async function startFake(reply?: FakeIrodori["reply"]): Promise<FakeIrodori> {
 const twoSlides: SlideSpec[] = [{ narration: "一枚目の台本" }, { narration: "二枚目の台本" }];
 const oneSlide: SlideSpec[] = [{ narration: "一枚目の台本" }];
 const IRODORI_VOICE = "voice:\n  engine: irodori\n";
+/** 1 枚目の音声を参照音声にしない（シードだけでそろえる）声の設定。 */
+const SEED_ONLY_VOICE = `${IRODORI_VOICE}  firstSlideAsReference: false\n`;
 const DEFAULT_VOICE_CAPTION = "落ち着いた、聞き取りやすい女性の声";
 const DEFAULT_STYLE_CAPTION = "穏やかに、はっきりと話す";
 
@@ -96,9 +98,9 @@ function linesWith(stderr: string, part: string): string[] {
 }
 
 describe("Irodori-TTS で音声を作る", () => {
-  test("TTS-053: 既定の irodori の2枚から音声ができ、模した Irodori の /v1/audio/speech に2回届き、本文とヘッダーが決まりどおり", async () => {
+  test("TTS-106: firstSlideAsReference: false の irodori の2枚から音声ができ、模した Irodori の /v1/audio/speech に2回届き、本文とヘッダーが決まりどおり", async () => {
     const fake = await startFake();
-    await writeScript(twoSlides);
+    await writeScript(twoSlides, SEED_ONLY_VOICE);
     const result = await render(fake);
     expect(result.code, result.stderr).toBe(0);
     for (const n of ["001", "002"]) {
@@ -229,7 +231,7 @@ describe("Irodori-TTS で音声を作る", () => {
 });
 
 describe("音声のキャッシュ", () => {
-  test("TTS-081: キーの並び（シード入り）、何も変えなければつながない、seed: 42 の書き足しは作り直さず、変えた項目だけ作り直す", async () => {
+  test("TTS-107: firstSlideAsReference: false のキーの並び（シード入り）、何も変えなければつながない、seed: 42 の書き足しは作り直さず、変えた項目だけ作り直す", async () => {
     const fake = await startFake();
     const engine = await startVoicevox();
     voicevox.push(engine);
@@ -241,7 +243,7 @@ describe("音声のキャッシュ", () => {
       expect(fake.speech(), label).toHaveLength(n);
     }
 
-    await writeScript(twoSlides);
+    await writeScript(twoSlides, SEED_ONLY_VOICE);
     await expectCalls(2, "最初");
     for (const [i, narration] of ["一枚目の台本", "二枚目の台本"].entries()) {
       const info = await readJson(`00${i + 1}.json`);
@@ -259,24 +261,24 @@ describe("音声のキャッシュ", () => {
     expect(fake.requests).toHaveLength(0);
 
     // 既定と同じシードを書き足しても、キーは変わらない。
-    await writeScript(twoSlides, `${IRODORI_VOICE}  seed: 42\n`);
+    await writeScript(twoSlides, `${SEED_ONLY_VOICE}  seed: 42\n`);
     await expectCalls(0, "voice.seed: 42 の書き足し");
 
-    await writeScript([twoSlides[0]!, { narration: "直した二枚目" }]);
+    await writeScript([twoSlides[0]!, { narration: "直した二枚目" }], SEED_ONLY_VOICE);
     await expectCalls(1, "2枚目の台本");
 
     // 先頭のスライドを直しても、ほかのスライドは作り直さない。
     const slides = [{ narration: "直した一枚目" }, { narration: "直した二枚目" }];
-    await writeScript(slides);
+    await writeScript(slides, SEED_ONLY_VOICE);
     await expectCalls(1, "1枚目の台本");
     expect(sentSpeech(fake.speech()[0]!).input).toBe("直した一枚目");
 
     const edits: [string, string][] = [
-      ["voice.voiceCaption", "voice:\n  engine: irodori\n  voiceCaption: 低めの男性の声\n"],
-      ["voice.styleCaption", "voice:\n  engine: irodori\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n"],
-      ["voice.speed", "voice:\n  engine: irodori\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  speed: 1.2\n"],
-      ["voice.model", "voice:\n  engine: irodori\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  speed: 1.2\n  model: m-script\n"],
-      ["voice.seed", "voice:\n  engine: irodori\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  speed: 1.2\n  model: m-script\n  seed: 7\n"],
+      ["voice.voiceCaption", `${SEED_ONLY_VOICE}  voiceCaption: 低めの男性の声\n`],
+      ["voice.styleCaption", `${SEED_ONLY_VOICE}  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n`],
+      ["voice.speed", `${SEED_ONLY_VOICE}  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  speed: 1.2\n`],
+      ["voice.model", `${SEED_ONLY_VOICE}  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  speed: 1.2\n  model: m-script\n`],
+      ["voice.seed", `${SEED_ONLY_VOICE}  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  speed: 1.2\n  model: m-script\n  seed: 7\n`],
     ];
     for (const [label, voice] of edits) {
       await writeScript(slides, voice);
@@ -286,7 +288,7 @@ describe("音声のキャッシュ", () => {
     await expectCalls(0, "設定の geminiModel");
   });
 
-  test("TTS-081: voice.engine だけを voicevox から irodori に書き換えると模した Irodori に2回、戻すと模した VOICEVOX に2回届く", async () => {
+  test("TTS-107: voice を voicevox から irodori（firstSlideAsReference: false）に書き換えると模した Irodori に2回、戻すと模した VOICEVOX に2回届く", async () => {
     const fake = await startFake();
     const engine = await startVoicevox();
     voicevox.push(engine);
@@ -297,7 +299,7 @@ describe("音声のキャッシュ", () => {
     expect(engine.count("/synthesis")).toBe(2);
     expect(fake.requests).toHaveLength(0);
 
-    await writeScript(twoSlides, IRODORI_VOICE);
+    await writeScript(twoSlides, SEED_ONLY_VOICE);
     engine.requests.length = 0;
     expect((await run()).code).toBe(0);
     expect(fake.speech()).toHaveLength(2);
@@ -310,9 +312,9 @@ describe("音声のキャッシュ", () => {
     expect(fake.requests).toHaveLength(0);
   });
 
-  test("TTS-083: シードのない並びのキーで作ってある音声は、2枚とも作り直して、キーがシードを入れた並びになる", async () => {
+  test("TTS-108: firstSlideAsReference: false で、シードのない並びのキーで作ってある音声は、2枚とも作り直して、キーがシードを入れた並びになる", async () => {
     const fake = await startFake();
-    await writeScript(twoSlides);
+    await writeScript(twoSlides, SEED_ONLY_VOICE);
     const narrations = ["一枚目の台本", "二枚目の台本"];
     const partsBefore = ["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1];
     await mkdir(join(work, "audio"), { recursive: true });
@@ -580,7 +582,7 @@ describe("参照音声（voice.reference）", () => {
     expect(sentSpeech(fake.speech()[0]!).irodori).toEqual({ style_caption: "明るく", seed: 9 });
   });
 
-  test("TTS-082: key の並び（シード入り）、何も変えなければ要求0回、名前だけの変更は0回、中身の変更は再登録と再合成、reference を消すと none に戻る", async () => {
+  test("TTS-109: key の並び（シード入り）、何も変えなければ要求0回、名前だけの変更は0回、中身の変更は再登録と再合成、reference を消すと false では none に戻り、省くと 1 枚目を登録する", async () => {
     const fake = await startFake();
     await writeScript(twoSlides, REF_VOICE);
     expect((await render(fake)).code).toBe(0);
@@ -610,20 +612,50 @@ describe("参照音声（voice.reference）", () => {
     const parts = parseMultipart(String(fake.registrations()[0]!.headers["content-type"]), fake.registrations()[0]!.raw);
     expect(parts.find((p) => p.name === "voice_id")?.content.toString("utf8")).toBe(idOf(other));
 
+    // reference を消して false を書くと、登録せず、どちらも none で作り直す。
+    const referenced = REF_VOICE.replace("ref/me.wav", "ref/me2.wav");
     fake.requests.length = 0;
-    await writeScript(twoSlides, "voice:\n  engine: irodori\n  styleCaption: 明るく\n");
+    await writeScript(twoSlides, "voice:\n  engine: irodori\n  styleCaption: 明るく\n  firstSlideAsReference: false\n");
     const removed = await render(fake);
     expect(removed.code, removed.stderr).toBe(0);
     expect(fake.speech()).toHaveLength(2);
     expect(fake.registrations()).toHaveLength(0);
     for (const speech of fake.speech()) expect(sentSpeech(speech).voice).toBe("none");
+
+    // 参照音声のある状態に戻してから、reference を消して firstSlideAsReference を書かない。
+    await writeScript(twoSlides, referenced);
+    expect((await render(fake)).code).toBe(0);
+    fake.requests.length = 0;
+    await writeScript(twoSlides, "voice:\n  engine: irodori\n  styleCaption: 明るく\n");
+    const omitted = await render(fake);
+    expect(omitted.code, omitted.stderr).toBe(0);
+    expect(fake.speech()).toHaveLength(2);
+    expect(fake.registrations()).toHaveLength(1);
+    const registered = parseMultipart(String(fake.registrations()[0]!.headers["content-type"]), fake.registrations()[0]!.raw);
+    const base = await readFile(join(work, "audio", "001.wav"));
+    expect(registered.find((p) => p.name === "file")?.content.equals(base)).toBe(true);
+    expect(registered.find((p) => p.name === "file")?.content.equals(other)).toBe(false);
+    const [firstBody, secondBody] = fake.speech().map(sentSpeech);
+    expect(firstBody!.voice).toBe("none");
+    expect(secondBody!.voice).toBe(registered.find((p) => p.name === "voice_id")?.content.toString("utf8"));
+    expect(secondBody!.voice).toBe(idOf(base));
+    expect(omitted.stderr).not.toContain("参照音声を使います");
   });
 
-  test("TTS-082: 参照音声のない irodori の key は、参照音声の欄が空でシードの入った並び", async () => {
+  test("TTS-103: firstSlideAsReference を省いて voice.reference を書いた3枚は、ref/me.wav だけを登録し、1 枚目の音声を登録しない", async () => {
     const fake = await startFake();
-    await writeScript(twoSlides);
-    expect((await render(fake)).code).toBe(0);
-    expect((await readJson("001.json")).key).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, 42, "一枚目の台本"]));
+    const threeSlides: SlideSpec[] = [...twoSlides, { narration: "三枚目の台本" }];
+    await writeScript(threeSlides, "voice:\n  engine: irodori\n  reference: ref/me.wav\n");
+    const result = await render(fake);
+    expect(result.code, result.stderr).toBe(0);
+    expect(fake.registrations()).toHaveLength(1);
+    const parts = parseMultipart(String(fake.registrations()[0]!.headers["content-type"]), fake.registrations()[0]!.raw);
+    const file = parts.find((p) => p.name === "file")?.content;
+    expect(file?.equals(refWav)).toBe(true);
+    expect(file?.equals(await readFile(join(work, "audio", "001.wav")))).toBe(false);
+    expect(fake.speech().map((r) => sentSpeech(r).voice)).toEqual([idOf(refWav), idOf(refWav), idOf(refWav)]);
+    expect(linesWith(result.stderr, NOTICE)).toHaveLength(1);
+    expect(result.stderr).not.toContain("1 枚目の音声を参照音声として登録します");
   });
 
   test("TTS-064: 登録が 500・404 で止まり、401 は認証の文言で、合成は0回で audio に音声ができない", async () => {
@@ -992,21 +1024,51 @@ describe("1 枚目の音声を参照音声にする（voice.firstSlideAsReferenc
     expect(bodies[2]!.irodori).toEqual({ seed: 7 });
   });
 
-  test("TTS-091: 省略と false のときは、登録0回・voice がどれも none・key が今の並び・知らせる行なし", async () => {
-    for (const voice of [IRODORI_VOICE, `${IRODORI_VOICE}  firstSlideAsReference: false\n`]) {
-      await rm(join(work, "audio"), { recursive: true, force: true });
-      const fake = await startDistinct();
-      await writeScript(THREE, voice);
-      const result = await render(fake);
-      expect(result.code, result.stderr).toBe(0);
-      expect(fake.registrations(), voice).toHaveLength(0);
-      expect(fake.speech().map((r) => sentSpeech(r).voice)).toEqual(["none", "none", "none"]);
-      for (const [i, slide] of THREE.entries()) {
-        const key = (await readJson(`00${i + 1}.json`)).key;
-        expect(key, voice).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, 42, slide.narration]));
-      }
-      expect(result.stderr).not.toContain(FIRST_NOTICE);
+  test("TTS-101: 省いた3枚は、true を書いたときと同じ順・本文・key・知らせる行で、1枚だけなら登録しない", async () => {
+    const fake = await startDistinct();
+    await writeScript(THREE, IRODORI_VOICE);
+    const result = await render(fake);
+    expect(result.code, result.stderr).toBe(0);
+    expect(sequence(fake)).toEqual([`GET ${HEALTH_PATH}`, SPEECH, VOICES, SPEECH, SPEECH]);
+    expect(fake.registrations()).toHaveLength(1);
+    const info = registered(fake.registrations()[0]!);
+    const wav = await wavBytes("001.wav");
+    expect(info.file.equals(wav)).toBe(true);
+    const bodies = fake.speech().map(sentSpeech);
+    expect(bodies[0]!.voice).toBe("none");
+    for (const body of bodies.slice(1)) {
+      expect(body.voice).toBe(info.voiceId);
+      expect(body.irodori).toEqual({ style_caption: DEFAULT_STYLE_CAPTION, seed: 42 });
     }
+    expect((await readJson("001.json")).key).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, 42, "一枚目の台本"]));
+    expect((await readJson("002.json")).key).toBe(sha256(["irodori", "irodori-tts", "", DEFAULT_STYLE_CAPTION, sha64(wav), 1, 42, "二枚目の台本"]));
+    expect((await readJson("003.json")).key).toBe(sha256(["irodori", "irodori-tts", "", DEFAULT_STYLE_CAPTION, sha64(wav), 1, 42, "三枚目の台本"]));
+    const expected = `1 枚目の音声を参照音声として登録します（ID: ${info.voiceId}）。登録した声はサーバに残ります`;
+    expect(linesWith(result.stderr, expected)).toHaveLength(1);
+    expect(linesWith(result.stderr, FIRST_NOTICE)).toHaveLength(1);
+
+    await rm(join(work, "audio"), { recursive: true, force: true });
+    const single = await startDistinct();
+    await writeScript([THREE[0]!], IRODORI_VOICE);
+    const one = await render(single);
+    expect(one.code, one.stderr).toBe(0);
+    expect(single.speech()).toHaveLength(1);
+    expect(single.registrations()).toHaveLength(0);
+    expect(one.stderr).not.toContain(FIRST_NOTICE);
+  });
+
+  test("TTS-102: false を書いた3枚は、登録0回・voice がどれも none・key が false の並び・知らせる行なし", async () => {
+    const fake = await startDistinct();
+    await writeScript(THREE, SEED_ONLY_VOICE);
+    const result = await render(fake);
+    expect(result.code, result.stderr).toBe(0);
+    expect(fake.registrations()).toHaveLength(0);
+    expect(fake.speech().map((r) => sentSpeech(r).voice)).toEqual(["none", "none", "none"]);
+    for (const [i, slide] of THREE.entries()) {
+      const key = (await readJson(`00${i + 1}.json`)).key;
+      expect(key).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, 42, slide.narration]));
+    }
+    expect(result.stderr).not.toContain(FIRST_NOTICE);
   });
 
   test("TTS-092: true のときの key は、1枚目が今の並び、2・3枚目が声の説明 空と基準の WAV のハッシュ値", async () => {
@@ -1055,26 +1117,35 @@ describe("1 枚目の音声を参照音声にする（voice.firstSlideAsReferenc
     expect(newId).toBe(idOf(await wavBytes("001.wav")));
   });
 
-  test("TTS-095: true から false も false から true も、2・3枚目だけを作り直し、1枚目は作り直さない", async () => {
+  test("TTS-104: true から false も、false で作ったあと行を消したときも、2・3枚目だけを1回作り直し、1枚目は作り直さず、そのあとは要求0回", async () => {
     const fake = await first();
     fake.requests.length = 0;
-    await writeScript(THREE, `${IRODORI_VOICE}  firstSlideAsReference: false\n`);
+    await writeScript(THREE, SEED_ONLY_VOICE);
     expect((await render(fake)).code).toBe(0);
     expect(fake.speech().map((r) => sentSpeech(r).input)).toEqual(["二枚目の台本", "三枚目の台本"]);
     expect(fake.speech().map((r) => sentSpeech(r).voice)).toEqual(["none", "none"]);
     expect(fake.registrations()).toHaveLength(0);
 
+    // 既定を false にしていた版で作った作業フォルダと同じキーにしてから、行を消す。
     await rm(join(work, "audio"), { recursive: true, force: true });
-    await writeScript(THREE);
+    await writeScript(THREE, SEED_ONLY_VOICE);
     expect((await render(fake)).code).toBe(0);
-    const original = await wavBytes("001.wav");
+    const original = [await wavBytes("001.wav"), await wavBytes("001.json")];
     fake.requests.length = 0;
-    await writeScript(THREE, FIRST_VOICE);
+    await writeScript(THREE, IRODORI_VOICE);
     const result = await render(fake);
     expect(result.code, result.stderr).toBe(0);
     expect(fake.speech().map((r) => sentSpeech(r).input)).toEqual(["二枚目の台本", "三枚目の台本"]);
     expect(fake.registrations()).toHaveLength(1);
-    expect(registered(fake.registrations()[0]!).file.equals(original)).toBe(true);
+    expect(registered(fake.registrations()[0]!).file.equals(original[0]!)).toBe(true);
+    expect((await wavBytes("001.wav")).equals(original[0]!)).toBe(true);
+    expect((await wavBytes("001.json")).equals(original[1]!)).toBe(true);
+    expect(linesWith(result.stderr, "1 枚目の音声を参照音声として登録します")).toHaveLength(1);
+
+    fake.requests.length = 0;
+    const again = await render(fake);
+    expect(again.code, again.stderr).toBe(0);
+    expect(fake.requests).toHaveLength(0);
   });
 
   test("TTS-096: 知らせる行がちょうど1行で upload・許可 を含まず、--json の標準出力は JSON 1つ", async () => {
@@ -1166,6 +1237,16 @@ describe("1 枚目の音声を参照音声にする（voice.firstSlideAsReferenc
     const readme = await readFile(join(repoRoot, "README.md"), "utf8");
     expect(readme).toContain("voice.firstSlideAsReference");
     expect(readme.split("\n").some((l) => l.includes("voice.firstSlideAsReference") && l.includes("re-synthesized") && l.includes("remain"))).toBe(true);
+    for (const absent of ["google cloud", "oauth", "youtube-client.json", "quota", "upload"]) expect(readme.toLowerCase(), absent).not.toContain(absent);
+  });
+
+  test("TTS-105: README.md の voice.firstSlideAsReference の行に default `true`・false の書き方・re-synthesized once があり、true にするなの文と禁じる語がない", async () => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    const lines = readme.split("\n").filter((l) => l.includes("voice.firstSlideAsReference"));
+    for (const part of ["default `true`", "voice.firstSlideAsReference: false", "re-synthesized once"]) {
+      expect(lines.some((l) => l.includes(part)), part).toBe(true);
+    }
+    expect(readme).not.toContain("Do not set `voice.firstSlideAsReference` to `true`");
     for (const absent of ["google cloud", "oauth", "youtube-client.json", "quota", "upload"]) expect(readme.toLowerCase(), absent).not.toContain(absent);
   });
 });

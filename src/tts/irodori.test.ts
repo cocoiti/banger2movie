@@ -31,7 +31,7 @@ import {
 import { HEALTH_PATH, irodoriWav, multipartOf, SPEECH_PATH, startFakeIrodori, VOICES_PATH, type FakeIrodori } from "./test-irodori.js";
 import { VOICEVOX_TIMEOUT_MS } from "./voicevox.js";
 
-const voice: IrodoriVoice = { ...DEFAULTS.irodoriVoice, model: undefined, reference: undefined };
+const voice: IrodoriVoice = { ...DEFAULTS.irodoriVoice, model: undefined, reference: undefined, firstSlideAsReference: false };
 
 let fake: FakeIrodori;
 let stderr: string;

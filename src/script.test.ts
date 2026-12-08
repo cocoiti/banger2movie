@@ -133,12 +133,12 @@ slides:
       styleCaption: "穏やかに、はっきりと話す",
       reference: undefined,
       seed: 42,
-      firstSlideAsReference: false,
+      firstSlideAsReference: true,
     });
     const full = `voice:\n  engine: irodori\n  speed: 1.2\n  model: m-script\n  voiceCaption: " 低めの男性の声 "\n  styleCaption: 明るく\n`;
     const result = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}${full}`), dir);
     expect(result.errors).toEqual([]);
-    expect(result.script?.voice).toEqual({ engine: "irodori", speed: 1.2, model: "m-script", voiceCaption: " 低めの男性の声 ", styleCaption: "明るく", reference: undefined, seed: 42, firstSlideAsReference: false });
+    expect(result.script?.voice).toEqual({ engine: "irodori", speed: 1.2, model: "m-script", voiceCaption: " 低めの男性の声 ", styleCaption: "明るく", reference: undefined, seed: 42, firstSlideAsReference: true });
   });
 
   test("irodori のシードは 0 以上 2147483647 以下の整数を読み、参照音声と併せても書ける", async () => {
@@ -153,13 +153,16 @@ slides:
     expect(referenced.script?.voice).toMatchObject({ seed: 7, voiceCaption: "" });
   });
 
-  test("irodori の firstSlideAsReference は真偽値を読み、省くと false で、声の説明・話し方・シードと併せて書ける", async () => {
+  test("irodori の firstSlideAsReference は真偽値を読み、省くと true で、声の説明・話し方・シードと併せて書ける", async () => {
     const irodori = (extra: string) => validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n${extra}`), dir);
     for (const value of [true, false]) {
       const result = await irodori(`  firstSlideAsReference: ${value}\n`);
       expect(result.errors).toEqual([]);
       expect(result.script?.voice).toMatchObject({ firstSlideAsReference: value, reference: undefined });
     }
+    const omitted = await irodori("  seed: 7\n");
+    expect(omitted.errors).toEqual([]);
+    expect(omitted.script?.voice).toMatchObject({ firstSlideAsReference: true, reference: undefined });
     const full = await irodori("  firstSlideAsReference: true\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  seed: 7\n");
     expect(full.errors).toEqual([]);
     expect(full.script?.voice).toMatchObject({ firstSlideAsReference: true, voiceCaption: "低めの男性の声", styleCaption: "明るく", seed: 7 });
@@ -192,6 +195,15 @@ slides:
       { path: "voice.reference", message: "ファイルがありません: none.wav" },
       { path: "voice.firstSlideAsReference", message: "voice.reference と併せては指定できません" },
     ]);
+  });
+
+  test("firstSlideAsReference を省いて参照音声を書いたときは、reference の値が誤りでも併せた誤りにしない", async () => {
+    const irodori = (extra: string) => validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n${extra}`), dir);
+    expect((await irodori("  reference: none.wav\n")).errors).toEqual([{ path: "voice.reference", message: "ファイルがありません: none.wav" }]);
+    for (const value of ["null", "1"]) {
+      const errors = (await irodori(`  reference: ${value}\n`)).errors;
+      expect(errors.map((error) => error.path), value).toEqual(["voice.reference"]);
+    }
   });
 
   test("エンジンが分からないときは、シードの型と範囲だけを確かめる", async () => {

@@ -7,7 +7,7 @@ import { engineCredit, formatSpeakers, openEngine, readVoiceReference, restVoice
 
 const voicevox: VoicevoxVoice = { ...DEFAULTS.voice };
 const gemini: GeminiVoice = { engine: "gemini", speaker: "Kore", speed: 1, instruction: "", model: "m" };
-const irodori: IrodoriVoice = { ...DEFAULTS.irodoriVoice, model: undefined, reference: undefined };
+const irodori: IrodoriVoice = { ...DEFAULTS.irodoriVoice, model: undefined, reference: undefined, firstSlideAsReference: false };
 
 describe("voiceKeyParts", () => {
   test("voicevox はエンジン・話者・スタイル・速さの順（前と同じ並び）", async () => {

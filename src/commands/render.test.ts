@@ -503,6 +503,17 @@ describe("render（irodori の 1 枚目の音声を参照音声にする）", ()
     expect(second.stderr).not.toContain("参照音声として登録します");
   });
 
+  test("firstSlideAsReference を省いても、true を書いたときと同じ順で登録して残りを登録した声で合成する", async () => {
+    await writeScript(THREE_SLIDES, "voice:\n  engine: irodori\n");
+    const { code, stderr } = await exec(["render", dir], { IRODORI_URL: irodori.url });
+    expect(code).toBe(0);
+    expect(irodori.requests.map((request) => request.url)).toEqual(["/health", SPEECH_PATH, VOICES_PATH, SPEECH_PATH, SPEECH_PATH]);
+    const [base, ...rest] = sentVoices();
+    expect(base).toBe("none");
+    expect(rest).toEqual([expect.stringMatching(/^banger2movie-[0-9a-f]{16}$/), rest[0]]);
+    expect(noticeLines(stderr)).toBe(1);
+  });
+
   test("firstSlideAsReference を false にすると、登録せずに残りのスライドだけを作り直す", async () => {
     expect((await exec(["render", dir], { IRODORI_URL: irodori.url })).code).toBe(0);
     irodori.requests.length = 0;

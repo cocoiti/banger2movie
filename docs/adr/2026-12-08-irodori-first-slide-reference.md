@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 2026-12-08-irodori-first-slide-reference-default
 domain: tts
 summary: Irodori-TTS で voice.firstSlideAsReference が true のとき、基準のスライド（skip でない最初のスライド）の音声を POST /v1/audio/voices で登録し、残りのスライドをその声で合成する（既定は false）。irodori.seed の固定（voice.seed、既定 42、0〜2147483647）とキーの並び、undici・待ち・通信の失敗の分け方は引き継ぐ
 related: [docs/spec/tts.md, docs/spec/script.md, docs/spec/skill.md, docs/spec/video.md, src/tts/irodori.ts, src/tts/engine.ts, src/tts/audio.ts, src/script.ts, src/commands/render.ts, src/fetch/draft.ts, skill/SKILL.md, README.md]

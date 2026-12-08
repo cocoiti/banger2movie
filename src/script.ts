@@ -80,7 +80,7 @@ export interface IrodoriVoice {
   seed: number;
   /**
    * 基準のスライド（`skip` でない最初のスライド）の音声を、残りのスライドの声の手本にするか（`voice.firstSlideAsReference`）。
-   * 省いたときは `false`。`true` のとき `reference` は undefined（docs/spec/tts.md の「1 枚目の音声を参照音声にする」）。
+   * 省いたときの値は `defaultFirstSlideAsReference` が決める。`true` のとき `reference` は undefined（docs/spec/tts.md の「1 枚目の音声を参照音声にする」）。
    */
   firstSlideAsReference: boolean;
 }
@@ -130,7 +130,7 @@ export const DEFAULTS = {
   video: { width: 1920, height: 1080, fps: 30 },
   voice: { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1.0 },
   geminiVoice: { engine: "gemini", speaker: "Kore", speed: 1.0 },
-  irodoriVoice: { engine: "irodori", speed: 1.0, voiceCaption: "落ち着いた、聞き取りやすい女性の声", styleCaption: "穏やかに、はっきりと話す", seed: 42, firstSlideAsReference: false },
+  irodoriVoice: { engine: "irodori", speed: 1.0, voiceCaption: "落ち着いた、聞き取りやすい女性の声", styleCaption: "穏やかに、はっきりと話す", seed: 42 },
   pause: 0.5,
   skip: false,
   local: false,
@@ -425,7 +425,7 @@ async function checkVoice(voice: Record<string, unknown> | undefined, workDir: s
     : undefined;
   // エンジンに合わないときは、その誤りだけを報告し、型は確かめない。型の誤りのときは、参照音声と併せた誤りは報告しない。
   const firstSlideAsReference = allowed("firstSlideAsReference") ? c.boolean(v, "firstSlideAsReference", path) : undefined;
-  // 声の手本が2つになるので、true のときは参照音声と併せて書けない（false は使わないのと同じなので誤りにしない）。
+  // 声の手本が2つになるので、true を書いたときは参照音声と併せて書けない（false は使わないのと同じ、省いたときは参照音声を使うので、誤りにしない）。
   if (firstSlideAsReference === true && referenceWritten) c.add("voice.firstSlideAsReference", "voice.reference と併せては指定できません");
   switch (engine) {
     case "gemini":
@@ -440,11 +440,20 @@ async function checkVoice(voice: Record<string, unknown> | undefined, workDir: s
         styleCaption: styleCaption ?? DEFAULTS.irodoriVoice.styleCaption,
         reference,
         seed: seed ?? DEFAULTS.irodoriVoice.seed,
-        firstSlideAsReference: firstSlideAsReference ?? DEFAULTS.irodoriVoice.firstSlideAsReference,
+        firstSlideAsReference: firstSlideAsReference ?? defaultFirstSlideAsReference(v),
       };
     case "voicevox":
       return { engine, speaker: speaker ?? DEFAULTS.voice.speaker, style: style ?? DEFAULTS.voice.style, speed };
   }
+}
+
+/**
+ * `voice.firstSlideAsReference` を省いたときの値（docs/spec/script.md の「項目の決まり」）。
+ * `voice` に `reference` のキーがなければ `true`、あれば `false`。キーがあるかで決め、`voice.reference` の値が誤りでも同じ。
+ * `validate` と `render` はどちらも `validateScript` を通るので、既定はここだけで決まる。
+ */
+function defaultFirstSlideAsReference(voice: Record<string, unknown>): boolean {
+  return !Object.hasOwn(voice, "reference");
 }
 
 /**
