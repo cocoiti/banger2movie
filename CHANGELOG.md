@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-08
+
 ### Added
 
 - `fetch`: get a deck from a banger.page URL or from a local deck folder (`--user <name>`), and write the deck info, `deck.html` and a draft `script.yaml`.
@@ -22,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `render`: Irodori-TTS as a third, optional engine (`voice.engine: irodori`, `voice.voiceCaption`, `voice.styleCaption`, `voice.reference`, `IRODORI_URL`, `config set irodoriUrl`, `fetch --engine irodori`). It runs as a separate server on your machine that you start yourself, and nothing is sent outside. The credit is `読み上げ: Irodori-TTS`. VOICEVOX stays the default. Use reference audio only for a voice whose owner has given permission. The server puts a SilentCipher watermark into its output. README and the skill explain the setup, the choice of engine and how to write the narration.
 - `render` (Irodori-TTS): `voice.reference` takes an audio file inside the work folder as a reference voice. `render` registers it on the Irodori-TTS server before synthesis (the voice stays on the server), prints `参照音声を使います: <path>。本人の許可がある声だけを使ってください` to standard error, and re-synthesizes only when the file's content changes. It cannot be combined with `voice.voiceCaption`. Use only a voice whose owner has given permission; the skill tells the agent not to write `voice.reference` without asking the human.
 - `render` (Irodori-TTS): `voice.firstSlideAsReference: true` registers the audio of the first slide that goes into the video on the Irodori-TTS server as a reference voice and synthesizes the remaining slides in that voice, to keep the voice the same within one video. `render` prints `1 枚目の音声を参照音声として登録します（ID: <ID>）。登録した声はサーバに残ります` to standard error; the registered voice stays on the server. Fixing the first slide re-synthesizes all the remaining slides. Writing `true` cannot be combined with `voice.reference`. The skill tells the agent to tell the human, before choosing `irodori`, that the first slide's audio is registered on the server and stays there, and not to write `voice.firstSlideAsReference` unless the human asks.
+- Docs: README shows three demo videos (VOICEVOX, Gemini TTS and Irodori-TTS, the same deck) and sets out the two ways to run the Irodori-TTS server (`uv` directly, or Docker) side by side.
 
 ### Changed
 
@@ -46,4 +49,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `upload` and the YouTube integration (YouTube Data API, OAuth, `youtube-client.json`): you check `video.mp4` and put it on YouTube yourself in YouTube Studio, pasting `description.txt` into the description; `render` now ends with `動画を確かめてから YouTube Studio で上げてください`, and README explains the steps and the `Private`/`Unlisted`/`Public` visibility.
   - Files left behind: `youtube-token.json` and `youtube-client.json` in the banger2movie config folder (`$XDG_CONFIG_HOME/banger2movie`, or `~/.config/banger2movie`). Nothing reads them any more, so you can delete them by hand. To revoke the access you granted, remove banger2movie under "Third-party apps & services" in your Google Account.
 
-[Unreleased]: https://github.com/cocoiti/banger2movie/commits/main
+[Unreleased]: https://github.com/cocoiti/banger2movie/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/cocoiti/banger2movie/releases/tag/v0.1.0
