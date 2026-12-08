@@ -69,8 +69,9 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 | `voice.speed` | 任意 | 0.5以上2.0以下の数。どのエンジンでも書ける | `1.0` |
 | `voice.instruction` | 任意 | 話し方（口調・感情・速さ）の短い指示。台本とは別に送られ、読み上げられない。文字列で、500 文字以下。空文字・空白だけは指示なしと同じ。`gemini` のときだけ書ける | 空（指示なし） |
 | `voice.model` | 任意 | 空でない文字列。`gemini`・`irodori` のときだけ書ける。`irodori` ではサーバに渡すモデルの名前 | `gemini` は設定の `geminiModel`、なければ既定のモデル。`irodori` は `irodori-tts` |
-| `voice.voiceCaption` | 任意 | 声の説明。文字列で、500 文字以下。空文字・空白だけは誤り。`irodori` のときだけ書ける | `落ち着いた、聞き取りやすい女性の声` |
+| `voice.voiceCaption` | 任意 | 声の説明。文字列で、500 文字以下。空文字・空白だけは誤り。`irodori` のときだけ書ける。`voice.reference` と併せては書けない | `落ち着いた、聞き取りやすい女性の声`。`voice.reference` があるときは既定を埋めない |
 | `voice.styleCaption` | 任意 | 話し方。文字列で、500 文字以下。空文字・空白だけは話し方なしと同じ。`irodori` のときだけ書ける | `穏やかに、はっきりと話す` |
+| `voice.reference` | 任意 | 参照音声（声の手本にする音声のファイル）。空でない文字列で、`script.yaml` からの相対パス。ファイルがあり、拡張子が `.wav`・`.flac`・`.mp3`・`.m4a`・`.ogg`・`.opus`・`.aac`・`.webm` のどれかで、1 バイト以上 20MB 以下。`irodori` のときだけ書ける。`voice.voiceCaption` と併せては書けない。下の「参照音声の決まり」を守る | なし（参照音声を使わない） |
 | `slides` | 必須 | 1つ以上の要素を持つ配列 | - |
 | `slides[].image` | 必須 | `script.yaml` からの相対パスで、ファイルがある | - |
 | `slides[].text`・`slides[].notes` | 任意 | 文字列 | 空 |
@@ -82,8 +83,18 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 - `skip` が `false` のスライドが 1 つもないときは誤り。
 - 値の型が決まりと違うときは誤り（例 `pause: "a"`、`skip: "yes"`）。暗黙の変換はしない。
 - 同じ連想配列の中でキーが重なるときは誤り。
-- `slides[].image` の絶対パスと、`..` で `script.yaml` のあるフォルダの外に出るパスは誤り。
-- `voice.speaker` は `voicevox`・`gemini` のときだけ、`voice.style` は `voicevox` のときだけ、`voice.instruction` は `gemini` のときだけ、`voice.model` は `gemini`・`irodori` のときだけ、`voice.voiceCaption`・`voice.styleCaption` は `irodori` のときだけ書ける（`voice.engine` を省いたときは `voicevox`）。エンジンに合わない項目は誤り。
+- `slides[].image`・`voice.reference` の絶対パスと、`..` で `script.yaml` のあるフォルダの外に出るパスは誤り。
+- `voice.speaker` は `voicevox`・`gemini` のときだけ、`voice.style` は `voicevox` のときだけ、`voice.instruction` は `gemini` のときだけ、`voice.model` は `gemini`・`irodori` のときだけ、`voice.voiceCaption`・`voice.styleCaption`・`voice.reference` は `irodori` のときだけ書ける（`voice.engine` を省いたときは `voicevox`）。エンジンに合わない項目は誤り。
+
+## 参照音声の決まり
+
+参照音声（`voice.reference`）は、`voice.engine` が `irodori` のときに、声の手本にする音声のファイル。使ってよいのは、その声の本人の許可がある声だけ。
+
+- `voice.reference` を、人に確かめずに書かない。書いてよいのは、人が「このファイルの声を使う」と指定し、その声の本人の許可がある、と人が答えたときだけ（2 つともそろうこと）。
+- 他人の声（有名人・知人・資料の作者など）を、許可なく真似る目的では使わない。許可を確かめられないときは `voice.reference` を書かず、`voice.voiceCaption`（声の説明）で代えるよう人に勧める。
+- 参照音声のファイルは作業フォルダの中に置く（`script.yaml` からの相対パスで書く）。
+- `render` は、そのファイルを Irodori-TTS のサーバに登録する。登録した声はサーバに残る（CLI は消さない）。書く前に、このことを人に伝える。
+- `voice.reference` と `voice.voiceCaption` は併せて書けない（参照音声が声を決める）。話し方の `voice.styleCaption` は併せて書ける。
 
 ## 他人の資料かもしれないときの注意
 

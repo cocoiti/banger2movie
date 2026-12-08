@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { makeWav } from "./test-wav.js";
 
-/** 単体テスト用の模した Irodori-TTS のサーバ（`/health` と `/v1/audio/speech`）。受けた要求を記録する。 */
+/** 単体テスト用の模した Irodori-TTS のサーバ（`/health`・`/v1/audio/voices`・`/v1/audio/speech`）。受けた要求を記録する。 */
 
 export interface FakeIrodoriRequest {
   method: string;
@@ -10,6 +10,8 @@ export interface FakeIrodoriRequest {
   url: string;
   headers: IncomingMessage["headers"];
   body: string;
+  /** 本文のバイト列（`multipart/form-data` の中のファイルを確かめるため）。 */
+  raw: Buffer;
 }
 
 export interface FakeIrodori {
@@ -23,11 +25,19 @@ export interface FakeIrodori {
   respond?: (res: ServerResponse, index: number) => void;
   /** `/health` への応答を差し替える。省けば 200 と `{"status": "ok"}` を返す。 */
   health?: (res: ServerResponse) => void;
+  /** 参照音声の登録への応答を差し替える。`index` は0から数えた登録の要求の番号。省けば 201 と `{}` を返す。 */
+  voices?: (res: ServerResponse, index: number) => void;
   close(): Promise<void>;
 }
 
 export const HEALTH_PATH = "/health";
 export const SPEECH_PATH = "/v1/audio/speech";
+export const VOICES_PATH = "/v1/audio/voices";
+
+/** 登録の要求の `multipart/form-data` の本文を読む。 */
+export function multipartOf(request: FakeIrodoriRequest): Promise<FormData> {
+  return new Response(new Uint8Array(request.raw), { headers: { "content-type": request.headers["content-type"] ?? "" } }).formData();
+}
 
 /** 24000 Hz・モノラル・16 bit で `seconds` 秒の無音の WAV。 */
 export function irodoriWav(seconds: number): Uint8Array {
@@ -45,15 +55,19 @@ export async function startFakeIrodori(): Promise<FakeIrodori> {
     },
   };
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
-    let body = "";
-    req.setEncoding("utf8").on("data", (chunk: string) => (body += chunk));
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () => {
       const url = req.url ?? "";
       const index = fake.to(url).length;
-      fake.requests.push({ method: req.method ?? "", url, headers: req.headers, body });
+      const raw = Buffer.concat(chunks);
+      fake.requests.push({ method: req.method ?? "", url, headers: req.headers, body: raw.toString("utf8"), raw });
       if (url === HEALTH_PATH) {
         if (fake.health !== undefined) fake.health(res);
         else res.setHeader("content-type", "application/json").end(JSON.stringify({ status: "ok" }));
+      } else if (url === VOICES_PATH) {
+        if (fake.voices !== undefined) fake.voices(res, index);
+        else res.writeHead(201, { "content-type": "application/json" }).end("{}");
       } else if (url === SPEECH_PATH) {
         if (fake.respond !== undefined) fake.respond(res, index);
         else res.setHeader("content-type", "audio/wav").end(irodoriWav(1.5));

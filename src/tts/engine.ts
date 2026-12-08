@@ -1,7 +1,7 @@
 import { CliError, ExitCode } from "../errors.js";
 import type { GeminiVoice, Voice, VoicevoxVoice } from "../script.js";
 import { GEMINI_CREDIT, geminiKeyParts, openGeminiEngine } from "./gemini.js";
-import { IRODORI_CREDIT, irodoriKeyParts, openIrodoriEngine } from "./irodori.js";
+import { IRODORI_CREDIT, irodoriKeyParts, openIrodoriEngine, readIrodoriReference, type IrodoriReference } from "./irodori.js";
 import { createVoicevoxEngine, resolveVoicevoxUrl, voicevoxCredit } from "./voicevox.js";
 
 /**
@@ -37,6 +37,8 @@ export interface EngineContext {
   env: NodeJS.ProcessEnv;
   /** 人に向けた文章（再試行の知らせなど）を標準エラーに出す。`--json` のときも出す。 */
   stderr(text: string): void;
+  /** `readVoiceReference` で読んだ参照音声（Irodori-TTS で `voice.reference` があるときだけ）。 */
+  reference?: IrodoriReference | undefined;
 }
 
 /** 話者（Gemini では声の名前）が使えないときの誤り。`speakers` は使えるものの一覧。 */
@@ -63,15 +65,24 @@ export function formatSpeakers(speakers: readonly Speaker[]): string[] {
 }
 
 /**
+ * 声の設定が指す参照音声を、手元のファイルから読む（Irodori-TTS で `voice.reference` があるときだけ。ほかは undefined）。
+ * 1回の `render` で1回だけ読み、音声のキー（`voiceKeyParts`）とサーバへの登録（`openEngine`）に同じものを渡す。
+ */
+export async function readVoiceReference(voice: Voice): Promise<IrodoriReference | undefined> {
+  return voice.engine === "irodori" ? readIrodoriReference(voice) : undefined;
+}
+
+/**
  * 音声のキー（docs/spec/tts.md の「用語」の「キー」）の、台本の前までの値。既定値と設定を埋めたあとの値で、先頭はエンジンの名前。
  * エンジンにはつながず、API キーも読まない。
+ * @param reference `readVoiceReference` で読んだ参照音声
  */
-export async function voiceKeyParts(voice: Voice, env: NodeJS.ProcessEnv): Promise<unknown[]> {
+export async function voiceKeyParts(voice: Voice, env: NodeJS.ProcessEnv, reference?: IrodoriReference): Promise<unknown[]> {
   switch (voice.engine) {
     case "gemini":
       return geminiKeyParts(voice, env);
     case "irodori":
-      return irodoriKeyParts(voice);
+      return irodoriKeyParts(voice, reference);
     case "voicevox":
       // voicevox のキーの並びは変えない（作ってある音声を作り直さないため）。
       return [voice.engine, voice.speaker, voice.style, voice.speed];
@@ -93,7 +104,7 @@ export function engineCredit(voice: Voice): string {
 /**
  * `voice.engine` のエンジンを開く。VOICEVOX は開くだけではつながない。
  * Gemini は開くときに API キーと声の名前を確かめる（どちらも API に要求する前）。
- * Irodori-TTS は開くときに、サーバにつながるかを `GET /health` で1回だけ確かめる。
+ * Irodori-TTS は開くときに、サーバにつながるかを `GET /health` で1回だけ確かめ、参照音声があれば続けて1回だけ登録する。
  */
 export async function openEngine(voice: Voice, context: EngineContext): Promise<TtsEngine> {
   switch (voice.engine) {
