@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -236,5 +237,180 @@ describe("buildAudio（中止）", () => {
     await buildAudio({ workDir: dir, script: s, voiceKey, openEngine: stub.openEngine });
     await expect(buildAudio({ workDir: dir, script: s, voiceKey, openEngine: stub.openEngine, signal: stop.signal })).rejects.toBe(reason);
     expect(stub.opened()).toBe(1);
+  });
+});
+
+describe("buildAudio（基準のスライドの音声を声の手本にする）", () => {
+  const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
+  /** 残りのスライドのキーの、台本の前までの値（基準のスライドの WAV の中身で決まる）。 */
+  const restVoiceKey = (baseWav: Uint8Array): unknown[] => ["rest", sha256(baseWav)];
+  /** 台本ごとに違うバイト列の WAV（台本の文字数 × 0.1 秒）。 */
+  const wavOf = (text: string): Uint8Array => makeWav({ sampleRate: 24000, channels: 1, bitsPerSample: 16, seconds: text.length / 10 });
+
+  /** 合成と登録を、呼ばれた順に記録するエンジン。`register` は登録の応答を差し替える。 */
+  function baseEngine(options: { register?: () => Promise<void> } = {}) {
+    const calls: string[] = [];
+    const registered: Uint8Array[] = [];
+    let opened = 0;
+    let closed = 0;
+    const engine: TtsEngine = {
+      async synthesize(text) {
+        calls.push(text);
+        return { wav: wavOf(text), duration: text.length / 10 };
+      },
+      async speakers() {
+        return [];
+      },
+      async useBaseAudio(wav) {
+        calls.push("登録");
+        registered.push(wav);
+        await options.register?.();
+      },
+      async close() {
+        closed += 1;
+      },
+    };
+    return {
+      calls,
+      registered,
+      opened: () => opened,
+      closed: () => closed,
+      openEngine: async () => {
+        opened += 1;
+        return engine;
+      },
+    };
+  }
+
+  const THREE = ["一枚目", "二枚目です", "三枚目でした"] as const;
+  const three = (texts: readonly string[] = THREE) => script(texts.map((text) => slide(text)));
+  const keyOf = async (number: string): Promise<unknown> =>
+    (JSON.parse(await readFile(join(dir, "audio", `${number}.json`), "utf8")) as { key: unknown }).key;
+  const wavAt = (number: string): Promise<Buffer> => readFile(join(dir, "audio", `${number}.wav`));
+
+  test("基準のスライドを作ってから1回だけ登録し、残りのスライドのキーを基準の WAV の中身で決める", async () => {
+    const stub = baseEngine();
+    const audio = await buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: stub.openEngine });
+    expect(stub.calls).toEqual(["一枚目", "登録", "二枚目です", "三枚目でした"]);
+    expect(audio.map((a) => [a.slide, a.cached])).toEqual([
+      [1, false],
+      [2, false],
+      [3, false],
+    ]);
+    const base = await wavAt("001");
+    expect(stub.registered.map((wav) => Buffer.from(wav).equals(base))).toEqual([true]);
+    expect(await keyOf("001")).toBe(audioKey(voiceKey, "一枚目"));
+    expect(await keyOf("002")).toBe(audioKey(restVoiceKey(base), "二枚目です"));
+    expect(await keyOf("003")).toBe(audioKey(restVoiceKey(base), "三枚目でした"));
+    expect(stub.opened()).toBe(1);
+    expect(stub.closed()).toBe(1);
+  });
+
+  test("何も変えなければエンジンを開かず、登録もしない", async () => {
+    await buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: baseEngine().openEngine });
+    const again = baseEngine();
+    const audio = await buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: again.openEngine });
+    expect(again.opened()).toBe(0);
+    expect(again.calls).toEqual([]);
+    expect(audio.map((a) => a.cached)).toEqual([true, true, true]);
+  });
+
+  test("残りのスライドを1枚だけ直すと、作ってある基準の WAV を登録してからその1枚だけを作り直す", async () => {
+    await buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: baseEngine().openEngine });
+    const base = await wavAt("001");
+    const again = baseEngine();
+    await buildAudio({ workDir: dir, script: three(["一枚目", "直した二枚目", "三枚目でした"]), voiceKey, restVoiceKey, openEngine: again.openEngine });
+    expect(again.calls).toEqual(["登録", "直した二枚目"]);
+    expect(again.registered.map((wav) => Buffer.from(wav).equals(base))).toEqual([true]);
+  });
+
+  test("基準のスライドを直して WAV の中身が変わると、新しい WAV を登録して残りのスライドをすべて作り直す", async () => {
+    await buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: baseEngine().openEngine });
+    const again = baseEngine();
+    await buildAudio({ workDir: dir, script: three(["直した一枚目", "二枚目です", "三枚目でした"]), voiceKey, restVoiceKey, openEngine: again.openEngine });
+    expect(again.calls).toEqual(["直した一枚目", "登録", "二枚目です", "三枚目でした"]);
+    expect(again.registered.map((wav) => Buffer.from(wav).equals(Buffer.from(wavOf("直した一枚目"))))).toEqual([true]);
+  });
+
+  test("基準のスライドだけを作り直して WAV が前と同じバイト列なら、登録せず、残りのスライドも作り直さない", async () => {
+    await buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: baseEngine().openEngine });
+    await rm(join(dir, "audio", "001.wav"));
+    const again = baseEngine();
+    const audio = await buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: again.openEngine });
+    expect(again.calls).toEqual(["一枚目"]);
+    expect(audio.map((a) => a.cached)).toEqual([false, true, true]);
+  });
+
+  test("restVoiceKey を外す・足すと、残りのスライドだけを作り直し、基準のスライドは作り直さない", async () => {
+    await buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: baseEngine().openEngine });
+    const off = baseEngine();
+    await buildAudio({ workDir: dir, script: three(), voiceKey, openEngine: off.openEngine });
+    expect(off.calls).toEqual(["二枚目です", "三枚目でした"]);
+    expect(await keyOf("002")).toBe(audioKey(voiceKey, "二枚目です"));
+    const on = baseEngine();
+    await buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: on.openEngine });
+    expect(on.calls).toEqual(["登録", "二枚目です", "三枚目でした"]);
+  });
+
+  test("skip でないスライドが1つだけなら、登録せず、キーは restVoiceKey がないときと同じ", async () => {
+    const stub = baseEngine();
+    const only = script([slide("一枚目", true), slide("二枚目です"), slide("三枚目でした", true)]);
+    await buildAudio({ workDir: dir, script: only, voiceKey, restVoiceKey, openEngine: stub.openEngine });
+    expect(stub.calls).toEqual(["二枚目です"]);
+    expect(await keyOf("002")).toBe(audioKey(voiceKey, "二枚目です"));
+  });
+
+  test("先頭のスライドが skip なら、skip でない最初のスライドが基準になる", async () => {
+    const stub = baseEngine();
+    const skipped = script([slide("一枚目", true), slide("二枚目です"), slide("三枚目でした")]);
+    await buildAudio({ workDir: dir, script: skipped, voiceKey, restVoiceKey, openEngine: stub.openEngine });
+    expect(stub.calls).toEqual(["二枚目です", "登録", "三枚目でした"]);
+    const base = await wavAt("002");
+    expect(stub.registered.map((wav) => Buffer.from(wav).equals(base))).toEqual([true]);
+    expect(await keyOf("002")).toBe(audioKey(voiceKey, "二枚目です"));
+    expect(await keyOf("003")).toBe(audioKey(restVoiceKey(base), "三枚目でした"));
+    expect((await readdir(join(dir, "audio"))).sort()).toEqual(["002.json", "002.wav", "003.json", "003.wav"]);
+  });
+
+  test("登録に失敗したら、残りのスライドを作らずに登録の誤りを返し、基準のスライドは残して次は登録からやり直す", async () => {
+    const failing = baseEngine({
+      register: async () => {
+        throw new CliError("tts-failed", "HTTP 500");
+      },
+    });
+    await expect(buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: failing.openEngine })).rejects.toMatchObject({
+      code: "tts-failed",
+    });
+    expect(failing.calls).toEqual(["一枚目", "登録"]);
+    expect(failing.closed()).toBe(1);
+    expect((await readdir(join(dir, "audio"))).sort()).toEqual(["001.json", "001.wav"]);
+    const retry = baseEngine();
+    await buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: retry.openEngine });
+    expect(retry.calls).toEqual(["登録", "二枚目です", "三枚目でした"]);
+  });
+
+  test("登録の途中で中止になったら、応答を待たずに中止の理由で失敗し、基準のスライドは残り、残りのスライドを作らず、エンジンを閉じる", async () => {
+    const reason = new Error("stopped");
+    const stop = new AbortController();
+    const hanging = baseEngine({
+      register: () => {
+        stop.abort(reason);
+        return new Promise<never>(() => {});
+      },
+    });
+    await expect(
+      buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: hanging.openEngine, signal: stop.signal }),
+    ).rejects.toBe(reason);
+    expect(hanging.calls).toEqual(["一枚目", "登録"]);
+    expect(hanging.closed()).toBe(1);
+    expect((await readdir(join(dir, "audio"))).sort()).toEqual(["001.json", "001.wav"]);
+  });
+
+  test("登録の口のないエンジンでは internal-error で、残りのスライドを合成しない", async () => {
+    const stub = stubEngine();
+    await expect(buildAudio({ workDir: dir, script: three(), voiceKey, restVoiceKey, openEngine: stub.openEngine })).rejects.toMatchObject({
+      code: "internal-error",
+    });
+    expect(stub.texts).toEqual(["一枚目"]);
   });
 });

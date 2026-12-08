@@ -19,6 +19,7 @@ import {
   IRODORI_SYNTHESIS_TIMEOUT_MS,
   IRODORI_TIMEOUT_MS_ENV,
   irodoriAgentOptions,
+  irodoriBaseSample,
   irodoriKeyParts,
   irodoriRequestBody,
   irodoriTimeoutMs,
@@ -407,7 +408,7 @@ describe("irodoriKeyParts", () => {
   test("エンジン・モデル・声の説明・話し方・参照音声の欄（空）・速さ・シードの順で、モデルは既定で埋める", () => {
     expect(IRODORI_DEFAULT_MODEL).toBe("irodori-tts");
     expect(irodoriKeyParts(voice)).toEqual(["irodori", "irodori-tts", "落ち着いた、聞き取りやすい女性の声", "穏やかに、はっきりと話す", "", 1, 42]);
-    expect(irodoriKeyParts({ engine: "irodori", speed: 1.2, model: "m", voiceCaption: "低め", styleCaption: "", reference: undefined, seed: 7 })).toEqual(["irodori", "m", "低め", "", "", 1.2, 7]);
+    expect(irodoriKeyParts({ engine: "irodori", speed: 1.2, model: "m", voiceCaption: "低め", styleCaption: "", reference: undefined, seed: 7, firstSlideAsReference: false })).toEqual(["irodori", "m", "低め", "", "", 1.2, 7]);
   });
 
   test("シードは数のまま入り、0 も 0 のまま入る", () => {
@@ -480,6 +481,118 @@ describe("参照音声のキーと本文", () => {
     ]) {
       expect(call).toThrowError(expect.objectContaining({ code: "internal-error" }));
     }
+  });
+});
+
+describe("基準のスライドの音声のキーと本文", () => {
+  const based: IrodoriVoice = { ...voice, firstSlideAsReference: true };
+
+  test("ID とキーの欄は WAV の中身だけで決まり、同じ中身の参照音声と同じ ID で、ファイル名は reference.wav", async () => {
+    const sample = irodoriBaseSample(REFERENCE_WAV);
+    expect(sample).toEqual({ bytes: REFERENCE_WAV, sha256: REFERENCE_SHA256, voiceId: REFERENCE_ID, filename: "reference.wav" });
+    expect((await withReference("me.flac")).reference.voiceId).toBe(sample.voiceId);
+  });
+
+  test("残りのスライドのキーは声の説明が空で、参照音声の欄が基準の WAV の中身の SHA-256。基準のスライドのキーは書かないときと同じ", () => {
+    expect(irodoriKeyParts(based, irodoriBaseSample(REFERENCE_WAV))).toEqual(["irodori", "irodori-tts", "", "穏やかに、はっきりと話す", REFERENCE_SHA256, 1, 42]);
+    expect(irodoriKeyParts(based)).toEqual(irodoriKeyParts(voice));
+  });
+
+  test("残りのスライドの本文は voice が登録した ID で、voice_caption を入れず、話し方とシードだけを irodori に入れる", () => {
+    const sample = irodoriBaseSample(REFERENCE_WAV);
+    expect(irodoriRequestBody("a", based, sample)).toEqual({
+      model: "irodori-tts",
+      input: "a",
+      voice: REFERENCE_ID,
+      response_format: "wav",
+      speed: 1,
+      irodori: { style_caption: "穏やかに、はっきりと話す", seed: 42 },
+    });
+    expect(irodoriRequestBody("a", { ...based, voiceCaption: "低めの男性の声", styleCaption: "", seed: 7 }, sample)).toMatchObject({
+      irodori: { seed: 7 },
+    });
+    // 基準のスライドの本文は、書かないときと同じ。
+    expect(irodoriRequestBody("a", based)).toEqual(irodoriRequestBody("a", voice));
+  });
+
+  test("firstSlideAsReference が false の声の設定に基準の音声を渡したら internal-error", () => {
+    const sample = irodoriBaseSample(REFERENCE_WAV);
+    expect(() => irodoriKeyParts(voice, sample)).toThrowError(expect.objectContaining({ code: "internal-error" }));
+    expect(() => irodoriRequestBody("a", voice, sample)).toThrowError(expect.objectContaining({ code: "internal-error" }));
+  });
+});
+
+describe("useBaseAudio", () => {
+  const based: IrodoriVoice = { ...voice, firstSlideAsReference: true };
+  const NOTICE = `1 枚目の音声を参照音声として登録します（ID: ${REFERENCE_ID}）。登録した声はサーバに残ります\n`;
+  const sentVoices = (): unknown[] => fake.to(SPEECH_PATH).map((request) => (JSON.parse(request.body) as { voice: unknown }).voice);
+
+  test("/v1/audio/voices に multipart で voice_id と file（reference.wav）だけを送り、Authorization を付けず、知らせる行を1行出す", async () => {
+    await engine().useBaseAudio(REFERENCE_WAV);
+    expect(fake.requests.map((request) => [request.method, request.url])).toEqual([["POST", VOICES_PATH]]);
+    const [request] = fake.requests;
+    if (request === undefined) throw new Error("要求が届いていない");
+    expect(request.headers).not.toHaveProperty("authorization");
+    const form = await multipartOf(request);
+    expect([...form.keys()]).toEqual(["voice_id", "file"]);
+    expect(form.get("voice_id")).toBe(REFERENCE_ID);
+    const file = form.get("file");
+    if (!(file instanceof File)) throw new Error("file がファイルでない");
+    expect(file.name).toBe("reference.wav");
+    expect(Buffer.from(await file.arrayBuffer()).equals(Buffer.from(REFERENCE_WAV))).toBe(true);
+    expect(stderr).toBe(NOTICE);
+    expect(stderr).not.toContain("upload");
+    expect(stderr).not.toContain("許可");
+  });
+
+  test("登録の前の合成は voice が none で、登録のあとの合成は登録した ID になり、声の説明を送らない", async () => {
+    const created = engine();
+    await created.synthesize("一枚目", based, 1);
+    await created.useBaseAudio(REFERENCE_WAV);
+    await created.synthesize("二枚目", based, 2);
+    expect(sentVoices()).toEqual(["none", REFERENCE_ID]);
+    const bodies = fake.to(SPEECH_PATH).map((request) => JSON.parse(request.body) as { irodori: unknown });
+    expect(bodies.map((body) => body.irodori)).toEqual([
+      { voice_caption: "落ち着いた、聞き取りやすい女性の声", style_caption: "穏やかに、はっきりと話す", seed: 42 },
+      { style_caption: "穏やかに、はっきりと話す", seed: 42 },
+    ]);
+  });
+
+  test("409（同じ ID がすでにある）は成功として扱い、その声で合成する", async () => {
+    await engine().useBaseAudio(REFERENCE_WAV);
+    const created = engine();
+    await created.useBaseAudio(REFERENCE_WAV);
+    await created.synthesize("二枚目", based, 2);
+    expect(fake.to(VOICES_PATH)).toHaveLength(2);
+    expect(sentVoices()).toEqual([REFERENCE_ID]);
+  });
+
+  test("503 は再試行し、知らせる行は1行のまま", async () => {
+    fake.voices = (res, index) => (index < 1 ? res.writeHead(503).end("{}") : res.writeHead(201).end("{}"));
+    await engine().useBaseAudio(REFERENCE_WAV);
+    expect(fake.to(VOICES_PATH)).toHaveLength(2);
+    expect(stderr).toBe(`${NOTICE}Irodori-TTS のサーバがモデルを読み込み中か混み合っています。5秒待って再試行します（1/3）\n`);
+  });
+
+  test.each([
+    [500, "参照音声をサーバに登録できませんでした（HTTP 500）"],
+    [401, "Irodori-TTS のサーバが認証を求めています（HTTP 401）。IRODORI_API_KEY を設定せずにサーバを起動してください"],
+  ])("%d は参照音声の登録と同じ tts-failed で、このあとの合成の声を変えない", async (status, message) => {
+    fake.voices = (res) => res.writeHead(status).end();
+    const created = engine();
+    const error = await errorOf(created.useBaseAudio(REFERENCE_WAV));
+    expect(error.code).toBe("tts-failed");
+    expect(error.message).toBe(message);
+    expect(fake.to(VOICES_PATH)).toHaveLength(1);
+    await created.synthesize("一枚目", based, 1);
+    expect(sentVoices()).toEqual(["none"]);
+  });
+
+  test("登録が待ちの時間に返らなければ tts-timeout で、対象は参照音声の登録", async () => {
+    fake.voices = () => undefined;
+    const error = await errorOf(engine({ registerTimeoutMs: 50 }).useBaseAudio(REFERENCE_WAV));
+    expect(error.code).toBe("tts-timeout");
+    expect(error.message).toContain("参照音声の登録が 0.1 秒で終わりませんでした");
   });
 });
 

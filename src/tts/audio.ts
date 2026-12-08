@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { CliError, ExitCode } from "../errors.js";
 import { writeFileAtomic } from "../files.js";
 import type { Script } from "../script.js";
 import { untilStopped } from "../stop.js";
@@ -29,6 +30,12 @@ export interface BuildAudioOptions {
   script: Script;
   /** 音声のキーの、台本の前までの値（`voiceKeyParts` で作る）。 */
   voiceKey: readonly unknown[];
+  /**
+   * 基準のスライド（`skip` でない最初のスライド）の音声を、残りのスライドの声の手本にするときだけ渡す（`restVoiceKeyParts` で作る）。
+   * 基準のスライドの WAV の中身から、残りのスライドのキーの、台本の前までの値を決める。
+   * 渡したときは、残りのスライドの最初の合成の前に、基準のスライドの WAV をエンジンに1回だけ登録する（`TtsEngine.useBaseAudio`）。
+   */
+  restVoiceKey?: ((baseWav: Uint8Array) => readonly unknown[]) | undefined;
   /** エンジンを開く。合成が要るスライドがあるときだけ、1回だけ呼ぶ。開いたエンジンは、成功しても失敗しても、終わる前に閉じる。 */
   openEngine: () => Promise<TtsEngine>;
   /** 1枚の音声ができるたびに呼ぶ。 */
@@ -56,46 +63,70 @@ export function audioKey(voiceKey: readonly unknown[], narration: string): strin
 /**
  * `skip` でないスライドの音声をそろえる。キーが同じ音声はそのまま使い、ほかはエンジンで作り直す。
  * 合成が要るスライドが1つもなければエンジンを開かない。
+ * `restVoiceKey` があり、`skip` でないスライドが2つ以上のときは、基準のスライドの音声ができてから残りのスライドのキーを決め、
+ * 残りのスライドに合成が要るものがあれば、その最初の合成の前に基準のスライドの WAV をエンジンに登録する
+ * （docs/spec/tts.md の「1 枚目の音声を参照音声にする」）。
  * @returns `skip` でないスライドの音声（`script.yaml` の順）
  */
 export async function buildAudio(options: BuildAudioOptions): Promise<SlideAudio[]> {
-  const { workDir, script, signal } = options;
+  const { workDir, script, signal, restVoiceKey } = options;
   const dir = join(workDir, AUDIO_DIR);
-  const plans: { slide: number; narration: string; key: string; wav: string; json: string; cached?: number }[] = [];
+  const targets: { slide: number; narration: string; wav: string; json: string }[] = [];
   for (const [index, slide] of script.slides.entries()) {
     if (slide.skip) continue;
     const number = slideNumber(index + 1);
-    const key = audioKey(options.voiceKey, slide.narration);
-    const wav = join(dir, `${number}.wav`);
-    const json = join(dir, `${number}.json`);
-    plans.push({ slide: index + 1, narration: slide.narration, key, wav, json, cached: await cachedDuration(wav, json, key) });
+    targets.push({ slide: index + 1, narration: slide.narration, wav: join(dir, `${number}.wav`), json: join(dir, `${number}.json`) });
   }
 
   let engine: TtsEngine | undefined;
+  let voiceKey = options.voiceKey;
+  /** まだエンジンに登録していない基準のスライドの WAV。残りのスライドの最初の合成の前に登録して、undefined に戻す。 */
+  let unregisteredBase: Uint8Array | undefined;
   const results: SlideAudio[] = [];
   try {
-    for (const plan of plans) {
+    for (const [position, target] of targets.entries()) {
       signal?.throwIfAborted();
+      const key = audioKey(voiceKey, target.narration);
+      const cached = await cachedDuration(target.wav, target.json, key);
       let audio: SlideAudio;
-      if (plan.cached !== undefined) {
-        audio = { slide: plan.slide, wav: plan.wav, duration: plan.cached, cached: true };
+      let made: Uint8Array | undefined;
+      if (cached !== undefined) {
+        audio = { slide: target.slide, wav: target.wav, duration: cached, cached: true };
       } else {
         engine ??= await untilStopped(options.openEngine(), signal);
-        const speech = await untilStopped(engine.synthesize(plan.narration, script.voice, plan.slide), signal);
+        if (unregisteredBase !== undefined) {
+          await untilStopped(useBaseAudio(engine, unregisteredBase), signal);
+          unregisteredBase = undefined;
+        }
+        const speech = await untilStopped(engine.synthesize(target.narration, script.voice, target.slide), signal);
         // ここから先は中止を見ない（3つの書き込みはすぐ終わり、書きかけを残さない）。
         // 古い .json を先に消してから .wav を置き換える。途中で失敗しても、.json があれば対の .wav は書き終わっている。
-        await rm(plan.json, { force: true });
-        await writeFileAtomic(plan.wav, speech.wav);
-        await writeFileAtomic(plan.json, `${JSON.stringify({ key: plan.key, duration: speech.duration })}\n`);
-        audio = { slide: plan.slide, wav: plan.wav, duration: speech.duration, cached: false };
+        await rm(target.json, { force: true });
+        await writeFileAtomic(target.wav, speech.wav);
+        await writeFileAtomic(target.json, `${JSON.stringify({ key, duration: speech.duration })}\n`);
+        audio = { slide: target.slide, wav: target.wav, duration: speech.duration, cached: false };
+        made = speech.wav;
       }
       results.push(audio);
       options.onSlide?.(audio);
+      // 基準のスライドの音声（キャッシュのもの、または今作ったもの）から、残りのスライドのキーを決める。残りのスライドがなければ何もしない。
+      if (restVoiceKey !== undefined && position === 0 && targets.length > 1) {
+        unregisteredBase = made ?? (await readFile(target.wav));
+        voiceKey = restVoiceKey(unregisteredBase);
+      }
     }
   } finally {
     await engine?.close?.();
   }
   return results;
+}
+
+/** 基準のスライドの WAV をエンジンに登録する。登録の口のないエンジンに頼むのは、呼び出し側の誤り。 */
+function useBaseAudio(engine: TtsEngine, wav: Uint8Array): Promise<void> {
+  if (engine.useBaseAudio === undefined) {
+    throw new CliError("internal-error", "基準のスライドの音声を登録できないエンジンです", ExitCode.failure);
+  }
+  return engine.useBaseAudio(wav);
 }
 
 /** キーが同じ `.json` と `.wav` があれば、その音声の長さ。なければ undefined。 */

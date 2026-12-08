@@ -78,6 +78,11 @@ export interface IrodoriVoice {
   reference: VoiceReference | undefined;
   /** シード（`voice.seed`）。省いたときは既定の `42`。すべてのスライドの合成に同じ値を送る（docs/spec/tts.md の「声のそろい方」）。 */
   seed: number;
+  /**
+   * 基準のスライド（`skip` でない最初のスライド）の音声を、残りのスライドの声の手本にするか（`voice.firstSlideAsReference`）。
+   * 省いたときは `false`。`true` のとき `reference` は undefined（docs/spec/tts.md の「1 枚目の音声を参照音声にする」）。
+   */
+  firstSlideAsReference: boolean;
 }
 
 /** 参照音声のファイルの場所（docs/spec/tts.md の「参照音声」）。 */
@@ -125,7 +130,7 @@ export const DEFAULTS = {
   video: { width: 1920, height: 1080, fps: 30 },
   voice: { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1.0 },
   geminiVoice: { engine: "gemini", speaker: "Kore", speed: 1.0 },
-  irodoriVoice: { engine: "irodori", speed: 1.0, voiceCaption: "落ち着いた、聞き取りやすい女性の声", styleCaption: "穏やかに、はっきりと話す", seed: 42 },
+  irodoriVoice: { engine: "irodori", speed: 1.0, voiceCaption: "落ち着いた、聞き取りやすい女性の声", styleCaption: "穏やかに、はっきりと話す", seed: 42, firstSlideAsReference: false },
   pause: 0.5,
   skip: false,
   local: false,
@@ -144,6 +149,7 @@ const VOICE_KEY_ENGINES = {
   styleCaption: ["irodori"],
   reference: ["irodori"],
   seed: ["irodori"],
+  firstSlideAsReference: ["irodori"],
 } as const satisfies Record<string, readonly TtsEngineName[]>;
 const VOICE_KEYS = ["engine", "speed", ...Object.keys(VOICE_KEY_ENGINES)];
 const SLIDE_KEYS = ["image", "text", "notes", "narration", "pause", "skip"];
@@ -417,6 +423,10 @@ async function checkVoice(voice: Record<string, unknown> | undefined, workDir: s
   const seed = allowed("seed")
     ? c.number(v, "seed", path, { label: `0 以上 ${VOICE_SEED_MAX} 以下の整数`, integer: true, test: (n) => n >= 0 && n <= VOICE_SEED_MAX })
     : undefined;
+  // エンジンに合わないときは、その誤りだけを報告し、型は確かめない。型の誤りのときは、参照音声と併せた誤りは報告しない。
+  const firstSlideAsReference = allowed("firstSlideAsReference") ? c.boolean(v, "firstSlideAsReference", path) : undefined;
+  // 声の手本が2つになるので、true のときは参照音声と併せて書けない（false は使わないのと同じなので誤りにしない）。
+  if (firstSlideAsReference === true && referenceWritten) c.add("voice.firstSlideAsReference", "voice.reference と併せては指定できません");
   switch (engine) {
     case "gemini":
       return { engine, speaker: speaker ?? DEFAULTS.geminiVoice.speaker, speed, instruction, model };
@@ -430,6 +440,7 @@ async function checkVoice(voice: Record<string, unknown> | undefined, workDir: s
         styleCaption: styleCaption ?? DEFAULTS.irodoriVoice.styleCaption,
         reference,
         seed: seed ?? DEFAULTS.irodoriVoice.seed,
+        firstSlideAsReference: firstSlideAsReference ?? DEFAULTS.irodoriVoice.firstSlideAsReference,
       };
     case "voicevox":
       return { engine, speaker: speaker ?? DEFAULTS.voice.speaker, style: style ?? DEFAULTS.voice.style, speed };

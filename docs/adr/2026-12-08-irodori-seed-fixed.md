@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 2026-12-08-irodori-first-slide-reference
 domain: tts
 summary: Irodori-TTS の合成には irodori.seed（voice.seed、既定 42、0〜2147483647 の整数）を常に送って 1 本の動画の中の声をそろえ、音声のキーの速さと台本の間にシードを入れる。undici・待ち・通信の失敗の分け方などのほかの決定は引き継ぐ
 related: [docs/spec/tts.md, docs/spec/script.md, docs/spec/skill.md, src/tts/irodori.ts, src/script.ts, src/fetch/draft.ts, skill/SKILL.md, README.md]

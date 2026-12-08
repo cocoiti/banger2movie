@@ -62,7 +62,7 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
   - 選ぶ前に、次のことをそのまま人に伝え、了承を得てから `voice.engine` を `irodori` にする: Python と uv が要る、モデルに約 5GB の空きが要る、GPU か Apple Silicon が要る（CPU でも動くが遅い）、サーバは人が自分で立てる、初回はモデルを取って読み込むので遅い。
   - `render` が `tts-unavailable` で止まったときは、Irodori-TTS のサーバが起動していない。`error.message` にある接続先と起動の例を人に示して、サーバの起動を頼み、起動してもらってから実行し直す。あなたはサーバを起動しない（重いモデルを人の許可なく読み込まないため）。
   - `render` が `tts-timeout` で止まったときは、Irodori-TTS のサーバは動いているので、サーバの起動は頼まない。人に、サーバの負荷で合成が待ちの時間に終わらなかったこと（CPU で動かすと遅い）を伝え、環境変数 `BANGER2MOVIE_IRODORI_TIMEOUT_MS`（ミリ秒）で待ちを延ばすか、台本を短くするかを人に確かめる。確かめずに、同じ `render` を繰り返さない。
-  - 人が「途中で声が変わる」「スライドごとに声が違う」と言ったときは、`voice.seed`（seed (random seed)。合成の初めの雑音を決める整数で、`voice.speed`（速さ）とは別の項目）を別の整数に変えると声が変わることを伝える。`voice.seed` を変えるとすべてのスライドを作り直す（時間がかかる）ので、人の了承を得てから変える。それでも声がそろわないときは、参照音声（`voice.reference`）を提案する。ただし参照音声は、下の「参照音声の決まり」のとおり、人が許可のある声を指定したときだけ使う。人が言い出していないのに `voice.seed` を変えない。
+  - 人が「途中で声が変わる」「スライドごとに声が違う」と言ったときは、`voice.seed`（seed (random seed)。合成の初めの雑音を決める整数で、`voice.speed`（速さ）とは別の項目）を別の整数に変えると声が変わることを伝える。`voice.seed` を変えるとすべてのスライドを作り直す（時間がかかる）ので、人の了承を得てから変える。`voice.seed` を変えてもそろわないときは、参照音声より先に `voice.firstSlideAsReference: true`（1 枚目の音声を参照音声にして、2 枚目以降を合成する）を提案する。`true` にする前に、次の 4 点を人に伝え、了承を得る。(1) 1 枚目の音声が Irodori-TTS のサーバに登録されて、サーバに残る（消すのは人がサーバで行う）。(2) 2 枚目以降をすべて作り直す（時間がかかる）。(3) そのあと 1 枚目を直すと、全部作り直しになる。(4) 完全には同じ声にならないことがある。`voice.firstSlideAsReference` は `voice.reference` と併せて書けない。それでも声がそろわないときは、参照音声（`voice.reference`）を提案する。ただし参照音声は、下の「参照音声の決まり」のとおり、人が許可のある声を指定したときだけ使う。人が言い出していないのに `voice.seed` を変えず、`voice.firstSlideAsReference` を `true` にしない。
   - 台本の書き方は上の「台本の書き方」の `irodori`、参照音声は下の「参照音声の決まり」に従う。
 
 
@@ -87,6 +87,7 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 | `voice.styleCaption` | 任意 | 話し方。文字列で、500 文字以下。空文字・空白だけは話し方なしと同じ。`irodori` のときだけ書ける | `穏やかに、はっきりと話す` |
 | `voice.reference` | 任意 | 参照音声（声の手本にする音声のファイル）。空でない文字列で、`script.yaml` からの相対パス。ファイルがあり、拡張子が `.wav`・`.flac`・`.mp3`・`.m4a`・`.ogg`・`.opus`・`.aac`・`.webm` のどれかで、1 バイト以上 20MB 以下。`irodori` のときだけ書ける。`voice.voiceCaption` と併せては書けない。下の「参照音声の決まり」を守る | なし（参照音声を使わない） |
 | `voice.seed` | 任意 | シード（Irodori-TTS の合成の初めの雑音を決める数。すべてのスライドに同じ値を送り、声をそろえる）。0 以上 2147483647 以下の整数（`0` も使える）。`irodori` のときだけ書ける。`voice.reference` と併せても書ける | `42` |
+| `voice.firstSlideAsReference` | 任意 | 真偽値（`true` か `false`）。`true` のとき、動画に入れる最初のスライドの音声をサーバに参照音声として登録し、残りのスライドをその声で合成する。`irodori` のときだけ書ける。`true` のときは `voice.reference` と併せては書けない。`voice.voiceCaption`・`voice.styleCaption`・`voice.seed` とは併せて書ける | `false` |
 | `slides` | 必須 | 1つ以上の要素を持つ配列 | - |
 | `slides[].image` | 必須 | `script.yaml` からの相対パスで、ファイルがある | - |
 | `slides[].text`・`slides[].notes` | 任意 | 文字列 | 空 |
@@ -99,7 +100,7 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 - 値の型が決まりと違うときは誤り（例 `pause: "a"`、`skip: "yes"`）。暗黙の変換はしない。
 - 同じ連想配列の中でキーが重なるときは誤り。
 - `slides[].image`・`voice.reference` の絶対パスと、`..` で `script.yaml` のあるフォルダの外に出るパスは誤り。
-- `voice.speaker` は `voicevox`・`gemini` のときだけ、`voice.style` は `voicevox` のときだけ、`voice.instruction` は `gemini` のときだけ、`voice.model` は `gemini`・`irodori` のときだけ、`voice.voiceCaption`・`voice.styleCaption`・`voice.reference`・`voice.seed` は `irodori` のときだけ書ける（`voice.engine` を省いたときは `voicevox`）。エンジンに合わない項目は誤り。
+- `voice.speaker` は `voicevox`・`gemini` のときだけ、`voice.style` は `voicevox` のときだけ、`voice.instruction` は `gemini` のときだけ、`voice.model` は `gemini`・`irodori` のときだけ、`voice.voiceCaption`・`voice.styleCaption`・`voice.reference`・`voice.seed`・`voice.firstSlideAsReference` は `irodori` のときだけ書ける（`voice.engine` を省いたときは `voicevox`）。エンジンに合わない項目は誤り。
 
 ## 参照音声の決まり
 

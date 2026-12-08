@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { DEFAULTS, type GeminiVoice, type IrodoriVoice, type VoicevoxVoice } from "../script.js";
-import { engineCredit, formatSpeakers, openEngine, readVoiceReference, voiceKeyParts } from "./engine.js";
+import { engineCredit, formatSpeakers, openEngine, readVoiceReference, restVoiceKeyParts, voiceKeyParts } from "./engine.js";
 
 const voicevox: VoicevoxVoice = { ...DEFAULTS.voice };
 const gemini: GeminiVoice = { engine: "gemini", speaker: "Kore", speed: 1, instruction: "", model: "m" };
@@ -51,6 +51,28 @@ describe("readVoiceReference", () => {
     expect(await readVoiceReference(irodori)).toBeUndefined();
     expect(await readVoiceReference(voicevox)).toBeUndefined();
     expect(await readVoiceReference(gemini)).toBeUndefined();
+  });
+});
+
+describe("restVoiceKeyParts", () => {
+  test("irodori で firstSlideAsReference が true のときだけ、基準の WAV の中身から残りのスライドのキーを決める", () => {
+    const rest = restVoiceKeyParts({ ...irodori, firstSlideAsReference: true });
+    // "abc" の SHA-256。声の説明は空になる。
+    expect(rest?.(new TextEncoder().encode("abc"))).toEqual([
+      "irodori",
+      "irodori-tts",
+      "",
+      "穏やかに、はっきりと話す",
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+      1,
+      42,
+    ]);
+  });
+
+  test("firstSlideAsReference が false の irodori と、ほかのエンジンでは undefined", () => {
+    expect(restVoiceKeyParts(irodori)).toBeUndefined();
+    expect(restVoiceKeyParts(voicevox)).toBeUndefined();
+    expect(restVoiceKeyParts(gemini)).toBeUndefined();
   });
 });
 
