@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 2026-12-08-irodori-seed-fixed
 domain: tts
 summary: Irodori-TTS の要求だけ undici 7 系の fetch・Agent・FormData で送り、Agent の headersTimeout・bodyTimeout を要求ごとの待ちの最大に合わせて 600 秒の合成を待てるようにする。通信の失敗は時間切れ（tts-timeout）・つながらない（tts-unavailable）・途中で切れた（tts-failed）に分ける
 related: [docs/spec/tts.md, docs/spec/video.md, docs/spec/skill.md, docs/spec/operations.md, src/tts/irodori.ts, src/tts/engine.ts, src/tts/audio.ts, src/timeout.ts, package.json, .github/dependabot.yml, skill/SKILL.md]

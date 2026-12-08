@@ -132,11 +132,32 @@ slides:
       voiceCaption: "落ち着いた、聞き取りやすい女性の声",
       styleCaption: "穏やかに、はっきりと話す",
       reference: undefined,
+      seed: 42,
     });
     const full = `voice:\n  engine: irodori\n  speed: 1.2\n  model: m-script\n  voiceCaption: " 低めの男性の声 "\n  styleCaption: 明るく\n`;
     const result = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}${full}`), dir);
     expect(result.errors).toEqual([]);
-    expect(result.script?.voice).toEqual({ engine: "irodori", speed: 1.2, model: "m-script", voiceCaption: " 低めの男性の声 ", styleCaption: "明るく", reference: undefined });
+    expect(result.script?.voice).toEqual({ engine: "irodori", speed: 1.2, model: "m-script", voiceCaption: " 低めの男性の声 ", styleCaption: "明るく", reference: undefined, seed: 42 });
+  });
+
+  test("irodori のシードは 0 以上 2147483647 以下の整数を読み、参照音声と併せても書ける", async () => {
+    for (const seed of [0, 42, 2_147_483_647]) {
+      const result = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n  seed: ${seed}\n`), dir);
+      expect(result.errors).toEqual([]);
+      expect(result.script?.voice).toMatchObject({ seed });
+    }
+    await writeFile(join(dir, "me.wav"), "x");
+    const referenced = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n  reference: me.wav\n  seed: 7\n`), dir);
+    expect(referenced.errors).toEqual([]);
+    expect(referenced.script?.voice).toMatchObject({ seed: 7, voiceCaption: "" });
+  });
+
+  test("エンジンが分からないときは、シードの型と範囲だけを確かめる", async () => {
+    const result = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: say\n  seed: -1\n`), dir);
+    expect(result.errors).toEqual([
+      { path: "voice.engine", message: "使えるエンジン: voicevox, gemini, irodori" },
+      { path: "voice.seed", message: "0 以上 2147483647 以下の整数にしてください（-1）" },
+    ]);
   });
 
   /** `voice.engine: irodori` と `voice.reference` を持つ台本。`extra` は `voice` に足す行。 */
@@ -156,6 +177,7 @@ slides:
       voiceCaption: "",
       styleCaption: "穏やかに、はっきりと話す",
       reference: { path: "ref/me.wav", absolutePath: join(dir, "ref", "me.wav") },
+      seed: 42,
     });
     const styled = await validateScript(referenceScript("ref/../ref/me.wav", "  styleCaption: 明るく\n"), dir);
     expect(styled.errors).toEqual([]);
@@ -390,6 +412,16 @@ slides:
     ["voice:\n  engine: irodori\n  voiceCaption: \"  \"\n", "voice.voiceCaption", "声の説明は空にできません（省くと既定の声の説明を使います。参照音声を使うときは voiceCaption を書かないでください）"],
     ["voice:\n  engine: irodori\n  voiceCaption: 1\n", "voice.voiceCaption", "文字列にしてください（1）"],
     ["voice:\n  engine: irodori\n  styleCaption: [a]\n", "voice.styleCaption", "文字列にしてください（配列）"],
+    ["voice:\n  engine: irodori\n  seed: -1\n", "voice.seed", "0 以上 2147483647 以下の整数にしてください（-1）"],
+    ["voice:\n  engine: irodori\n  seed: 2147483648\n", "voice.seed", "0 以上 2147483647 以下の整数にしてください（2147483648）"],
+    ["voice:\n  engine: irodori\n  seed: 1.5\n", "voice.seed", "0 以上 2147483647 以下の整数にしてください（1.5）"],
+    ["voice:\n  engine: irodori\n  seed: .inf\n", "voice.seed", "0 以上 2147483647 以下の整数にしてください（Infinity）"],
+    ["voice:\n  engine: irodori\n  seed: \"a\"\n", "voice.seed", '整数にしてください（"a"）'],
+    ["voice:\n  engine: irodori\n  seed: true\n", "voice.seed", "整数にしてください（true）"],
+    ["voice:\n  engine: irodori\n  seed:\n", "voice.seed", "整数にしてください（null）"],
+    ["voice:\n  seed: 1\n", "voice.seed", "voicevox では指定できません"],
+    ["voice:\n  engine: voicevox\n  seed: a\n", "voice.seed", "voicevox では指定できません"],
+    ["voice:\n  engine: gemini\n  seed: -1\n", "voice.seed", "gemini では指定できません"],
     ["voice:\n  speaker: \" \"\n", "voice.speaker", '空でない文字列にしてください（" "）'],
     ["voice:\n  style: 1\n", "voice.style", "空でない文字列にしてください（1）"],
     ["voice:\n  pitch: 1\n", "voice.pitch", "知らない項目です"],

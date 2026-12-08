@@ -202,10 +202,34 @@ describe("Irodori-TTS で音声を作る", () => {
     expect(fromEnv.speech()).toHaveLength(1);
     expect(configured.requests).toHaveLength(0);
   });
+
+  test("TTS-079: 3枚のどの合成の本文にも同じ irodori.seed（既定は整数の 42、voice.seed: 7 なら 7、0 なら 0）が入り、irodori にほかのキーがない", async () => {
+    const fake = await startFake();
+    const threeSlides: SlideSpec[] = [...twoSlides, { narration: "三枚目の台本" }];
+    for (const [voice, seed] of [
+      [IRODORI_VOICE, 42],
+      [`${IRODORI_VOICE}  seed: 7\n`, 7],
+      [`${IRODORI_VOICE}  seed: 0\n`, 0],
+    ] as const) {
+      await rm(join(work, "audio"), { recursive: true, force: true });
+      fake.requests.length = 0;
+      await writeScript(threeSlides, voice);
+      const result = await render(fake);
+      expect(result.code, `${seed}: ${result.stderr}`).toBe(0);
+      expect(fake.speech(), String(seed)).toHaveLength(3);
+      for (const request of fake.speech()) {
+        const sent = sentSpeech(request).irodori ?? {};
+        expect(sent.seed, String(seed)).toBe(seed);
+        // 整数のまま送る（"42" や 42.0 の表記にしない）。
+        expect(request.body, String(seed)).toMatch(new RegExp(`"seed":${seed}[,}]`));
+        expect(Object.keys(sent).filter((key) => !["seed", "voice_caption", "style_caption"].includes(key)), String(seed)).toEqual([]);
+      }
+    }
+  });
 });
 
 describe("音声のキャッシュ", () => {
-  test("TTS-057: キーの並び、何も変えなければつながない、変えた項目だけ作り直し、エンジンの切り替えで作り直す", async () => {
+  test("TTS-081: キーの並び（シード入り）、何も変えなければつながない、seed: 42 の書き足しは作り直さず、変えた項目だけ作り直す", async () => {
     const fake = await startFake();
     const engine = await startVoicevox();
     voicevox.push(engine);
@@ -221,7 +245,7 @@ describe("音声のキャッシュ", () => {
     await expectCalls(2, "最初");
     for (const [i, narration] of ["一枚目の台本", "二枚目の台本"].entries()) {
       const info = await readJson(`00${i + 1}.json`);
-      expect(info.key).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, narration]));
+      expect(info.key).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, 42, narration]));
     }
 
     // 何も変えない。つながない先にしても動画ができる。
@@ -234,15 +258,25 @@ describe("音声のキャッシュ", () => {
     await expectCalls(0, "何も変えない");
     expect(fake.requests).toHaveLength(0);
 
+    // 既定と同じシードを書き足しても、キーは変わらない。
+    await writeScript(twoSlides, `${IRODORI_VOICE}  seed: 42\n`);
+    await expectCalls(0, "voice.seed: 42 の書き足し");
+
     await writeScript([twoSlides[0]!, { narration: "直した二枚目" }]);
     await expectCalls(1, "2枚目の台本");
 
-    const slides = [twoSlides[0]!, { narration: "直した二枚目" }];
+    // 先頭のスライドを直しても、ほかのスライドは作り直さない。
+    const slides = [{ narration: "直した一枚目" }, { narration: "直した二枚目" }];
+    await writeScript(slides);
+    await expectCalls(1, "1枚目の台本");
+    expect(sentSpeech(fake.speech()[0]!).input).toBe("直した一枚目");
+
     const edits: [string, string][] = [
       ["voice.voiceCaption", "voice:\n  engine: irodori\n  voiceCaption: 低めの男性の声\n"],
       ["voice.styleCaption", "voice:\n  engine: irodori\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n"],
       ["voice.speed", "voice:\n  engine: irodori\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  speed: 1.2\n"],
       ["voice.model", "voice:\n  engine: irodori\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  speed: 1.2\n  model: m-script\n"],
+      ["voice.seed", "voice:\n  engine: irodori\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  speed: 1.2\n  model: m-script\n  seed: 7\n"],
     ];
     for (const [label, voice] of edits) {
       await writeScript(slides, voice);
@@ -252,7 +286,7 @@ describe("音声のキャッシュ", () => {
     await expectCalls(0, "設定の geminiModel");
   });
 
-  test("TTS-057: voice.engine だけを voicevox から irodori に書き換えると模した Irodori に2回、戻すと模した VOICEVOX に2回届く", async () => {
+  test("TTS-081: voice.engine だけを voicevox から irodori に書き換えると模した Irodori に2回、戻すと模した VOICEVOX に2回届く", async () => {
     const fake = await startFake();
     const engine = await startVoicevox();
     voicevox.push(engine);
@@ -274,6 +308,25 @@ describe("音声のキャッシュ", () => {
     expect((await run()).code).toBe(0);
     expect(engine.count("/synthesis")).toBe(2);
     expect(fake.requests).toHaveLength(0);
+  });
+
+  test("TTS-083: シードのない並びのキーで作ってある音声は、2枚とも作り直して、キーがシードを入れた並びになる", async () => {
+    const fake = await startFake();
+    await writeScript(twoSlides);
+    const narrations = ["一枚目の台本", "二枚目の台本"];
+    const partsBefore = ["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1];
+    await mkdir(join(work, "audio"), { recursive: true });
+    for (const [i, narration] of narrations.entries()) {
+      await writeFile(join(work, "audio", `00${i + 1}.wav`), makeWav(1));
+      await writeFile(join(work, "audio", `00${i + 1}.json`), `${JSON.stringify({ key: sha256([...partsBefore, narration]), duration: 1 })}\n`);
+    }
+
+    const result = await render(fake);
+    expect(result.code, result.stderr).toBe(0);
+    expect(fake.speech()).toHaveLength(2);
+    for (const [i, narration] of narrations.entries()) {
+      expect((await readJson(`00${i + 1}.json`)).key).toBe(sha256([...partsBefore, 42, narration]));
+    }
   });
 });
 
@@ -511,13 +564,29 @@ describe("参照音声（voice.reference）", () => {
     expect(plain.stderr.toLowerCase()).not.toContain("upload");
   });
 
-  test("TTS-063: key の並び、何も変えなければ要求0回、名前だけの変更は0回、中身の変更は再登録と再合成、reference を消すと none に戻る", async () => {
+  test("TTS-080: 参照音声で話し方なしなら irodori は {seed: 42} だけ、styleCaption: 明るく・seed: 9 なら {style_caption, seed} だけ", async () => {
+    const fake = await startFake();
+    await writeScript(oneSlide, 'voice:\n  engine: irodori\n  reference: ref/me.wav\n  styleCaption: ""\n');
+    const plain = await render(fake);
+    expect(plain.code, plain.stderr).toBe(0);
+    expect(fake.speech()).toHaveLength(1);
+    expect(sentSpeech(fake.speech()[0]!).irodori).toEqual({ seed: 42 });
+
+    fake.requests.length = 0;
+    await writeScript(oneSlide, "voice:\n  engine: irodori\n  reference: ref/me.wav\n  styleCaption: 明るく\n  seed: 9\n");
+    const styled = await render(fake);
+    expect(styled.code, styled.stderr).toBe(0);
+    expect(fake.speech()).toHaveLength(1);
+    expect(sentSpeech(fake.speech()[0]!).irodori).toEqual({ style_caption: "明るく", seed: 9 });
+  });
+
+  test("TTS-082: key の並び（シード入り）、何も変えなければ要求0回、名前だけの変更は0回、中身の変更は再登録と再合成、reference を消すと none に戻る", async () => {
     const fake = await startFake();
     await writeScript(twoSlides, REF_VOICE);
     expect((await render(fake)).code).toBe(0);
     const refHash = createHash("sha256").update(refWav).digest("hex");
     for (const [i, narration] of ["一枚目の台本", "二枚目の台本"].entries()) {
-      expect((await readJson(`00${i + 1}.json`)).key).toBe(sha256(["irodori", "irodori-tts", "", "明るく", refHash, 1, narration]));
+      expect((await readJson(`00${i + 1}.json`)).key).toBe(sha256(["irodori", "irodori-tts", "", "明るく", refHash, 1, 42, narration]));
     }
 
     fake.requests.length = 0;
@@ -550,11 +619,11 @@ describe("参照音声（voice.reference）", () => {
     for (const speech of fake.speech()) expect(sentSpeech(speech).voice).toBe("none");
   });
 
-  test("TTS-063: 参照音声のない irodori の key は従来の並びのまま", async () => {
+  test("TTS-082: 参照音声のない irodori の key は、参照音声の欄が空でシードの入った並び", async () => {
     const fake = await startFake();
     await writeScript(twoSlides);
     expect((await render(fake)).code).toBe(0);
-    expect((await readJson("001.json")).key).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, "一枚目の台本"]));
+    expect((await readJson("001.json")).key).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, 42, "一枚目の台本"]));
   });
 
   test("TTS-064: 登録が 500・404 で止まり、401 は認証の文言で、合成は0回で audio に音声ができない", async () => {
@@ -682,6 +751,15 @@ describe("README の Irodori-TTS の説明", () => {
     for (const part of ["voice.reference", "permission", "someone else's voice"]) expect(readme, part).toContain(part);
     const line = readme.split("\n").find((l) => l.includes("`voice.reference`") && l.includes("permission") && l.includes("someone else's voice"));
     expect(line).toBeDefined();
+  });
+});
+
+describe("README の声のそろい方の説明", () => {
+  test("TTS-084: README.md に voice.seed があり、その行のどれかに re-synthesized があり、禁じる語がない", async () => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    expect(readme).toContain("voice.seed");
+    expect(readme.split("\n").some((line) => line.includes("voice.seed") && line.includes("re-synthesized"))).toBe(true);
+    for (const absent of ["google cloud", "oauth", "youtube-client.json", "quota", "upload"]) expect(readme.toLowerCase(), absent).not.toContain(absent);
   });
 });
 

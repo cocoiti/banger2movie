@@ -197,6 +197,15 @@ describe("skill install の Irodori-TTS の選び方と台本の書き方", () =
     expect(text).not.toContain("<指示>: <台本>");
     expect(text).not.toContain("upload");
   });
+
+  test("SKILL-023: voice.seed・途中で声が変わると言われたら別の整数に変えられること・すべて作り直すので了承を得ること・そろわないときは参照音声を提案することが書かれ、upload がない", async () => {
+    const text = await installedSkill();
+    expect(text).toContain("`voice.seed`");
+    expect(text).toMatch(/途中で声が変わる[^\n]*`voice\.seed`[^\n]*別の整数に変える/);
+    expect(text).toMatch(/`voice\.seed` を変えるとすべてのスライドを作り直[^\n]*了承を得てから変える/);
+    expect(text).toMatch(/そろわないとき[^\n]*参照音声（`voice\.reference`）を提案/);
+    expect(text).not.toContain("upload");
+  });
 });
 
 describe("skill uninstall", () => {
