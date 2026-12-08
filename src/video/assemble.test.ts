@@ -1,11 +1,11 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { CliError } from "../errors.js";
 import { DEFAULTS, type Script, type Slide } from "../script.js";
 import { buildVideo, concatArgs, roundDuration, segmentArgs, slideFrames, videoSlides, type VideoSlide } from "./assemble.js";
-import { isAlive, readPid, writeFakeFfmpeg, writesLastArg, writesPidAndWaits } from "./test-ffmpeg.js";
+import { isAlive, waitForPid, writeFakeFfmpeg, writesLastArg, writesPidAndWaits } from "./test-ffmpeg.js";
 
 let dir: string;
 let bin: string;
@@ -139,7 +139,7 @@ describe("buildVideo（中止）", () => {
     const ffmpeg = await writeFakeFfmpeg(bin, `pwd > '${log}'\n${writesPidAndWaits(pidFile)}`);
     const stop = new AbortController();
     const building = buildVideo({ ffmpeg, workDir: dir, video, slides: twoSlides, signal: stop.signal });
-    const pid = await vi.waitFor(() => readPid(pidFile));
+    const pid = await waitForPid(pidFile);
     stop.abort(reason);
     await expect(building).rejects.toBe(reason);
     expect(isAlive(pid)).toBe(false);
@@ -157,7 +157,7 @@ describe("buildVideo（中止）", () => {
     const ffmpeg = await writeFakeFfmpeg(bin, `${writesLastArg("partial")}case "$last" in /*) ${waits};; esac\n`);
     const stop = new AbortController();
     const building = buildVideo({ ffmpeg, workDir: dir, video, slides: twoSlides, signal: stop.signal });
-    await vi.waitFor(() => readPid(pidFile));
+    await waitForPid(pidFile);
     expect((await readdir(dir)).sort()).toEqual([".video.tmp.mp4", "video.mp4"]);
     stop.abort(reason);
     await expect(building).rejects.toBe(reason);

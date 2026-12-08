@@ -1,10 +1,10 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { CliError } from "../errors.js";
 import { lastLines, resolveFfmpeg, runFfmpeg } from "./ffmpeg.js";
-import { isAlive, readPid, writeFakeFfmpeg, writesPidAndWaits } from "./test-ffmpeg.js";
+import { isAlive, readPid, waitForPid, writeFakeFfmpeg, writesPidAndWaits } from "./test-ffmpeg.js";
 
 let dir: string;
 
@@ -112,7 +112,7 @@ describe("runFfmpeg（中止）", () => {
     const ffmpeg = await writeFakeFfmpeg(dir, writesPidAndWaits(pidFile));
     const stop = new AbortController();
     const running = runFfmpeg(ffmpeg, [], { signal: stop.signal });
-    const pid = await vi.waitFor(() => readPid(pidFile));
+    const pid = await waitForPid(pidFile);
     expect(isAlive(pid)).toBe(true);
     stop.abort(reason);
     await expect(running).rejects.toBe(reason);
@@ -125,7 +125,7 @@ describe("runFfmpeg（中止）", () => {
     const ffmpeg = await writeFakeFfmpeg(dir, `trap '' TERM\nsleep 60 &\necho $! > '${childPidFile}'\necho $$ > '${pidFile}'\nwait\n`);
     const stop = new AbortController();
     const running = runFfmpeg(ffmpeg, [], { signal: stop.signal });
-    const pid = await vi.waitFor(() => readPid(pidFile));
+    const pid = await waitForPid(pidFile);
     const childPid = await readPid(childPidFile);
     try {
       stop.abort(reason);
