@@ -237,6 +237,20 @@
 
 - クレジットの文言は `読み上げ: Irodori-TTS`（モデルの名前と声の説明は入れない）。
 
+#### ライセンスと使い方の決まり
+
+一次の資料を 2026-12-08 に読んで確かめた事実。CLI はモデルも透かしの部品も同梱せず配らない（サーバは人が手元で立てる）ので、次のライセンスの条件（著作権表示の同梱）は CLI の成果物に及ばない。クレジットは上の文言のままにする。
+
+- **モデル本体 `Aratako/Irodori-TTS-v5-Small`**: ライセンスは MIT。モデルカードの「License & Ethical Restrictions」に、MIT に加えて次の倫理上の決まりがある。出典: <https://huggingface.co/Aratako/Irodori-TTS-v5-Small>
+  - 本人の明示的な同意なしに、個人（声優・有名人・公人など）の声を複製・なりすましに使わない。
+  - 人を欺く・誤情報を広める目的の合成音声（ディープフェイク）に使わない。
+  - 参照音声を使わずに文だけで作った声が、偶然、実在の人に似ることがある（モデルは特定の個人を再現するようには学習していない）。
+  - 生成物が各地域の法令に合うことを確かめる責任は使う人にある。
+- **音声の符号化 `Aratako/Semantic-DACVAE-Japanese-32dim`**: ライセンスは MIT（モデルカードの `license: mit` と本文の `License: MIT`）。元は `facebook/dacvae-watermarked` の重み。出典: <https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim>
+- **透かし SilentCipher**: コードのライセンスは MIT（Copyright (c) 2024 Sony Research Inc.）。出典: <https://github.com/sony/silentcipher/blob/master/LICENSE>。透かしのモデルの重み（<https://huggingface.co/Sony/SilentCipher>）のライセンスは未確認。
+- **未確認**: `facebook/dacvae-watermarked` のモデルカードは `license: apache-2.0` と書くが、重みの派生の条件までは読んでいない。サーバのコード `Aratako/Irodori-TTS` は MIT（GitHub の LICENSE）だが、README は「重みのライセンスはモデルカードを見る」と書く。
+- 参照音声を使うときの人への注意（本人の許可がある声だけ）は、モデルカードの倫理上の決まりに合わせたものとして [skill.md](skill.md) の「スキルの中身」に従う。
+
 ### 音声のキャッシュ
 
 - `skip` が `false` のスライドごとにキーを作り、`audio/<番号>.json` の `key` が同じで `audio/<番号>.wav` があれば、エンジンを呼ばずにそれを使う。
