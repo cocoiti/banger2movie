@@ -39,7 +39,7 @@ voice:
   # styleCaption: 穏やかに、はっきりと話す    # 話し方（irodori だけ）
   # reference: ref/me.wav                 # 参照音声（irodori だけ。script.yaml からの相対パス。本人の許可がある声だけ）
   # seed: 42                              # シード（irodori だけ。全スライドに同じ値を送り、声をそろえる）
-  # firstSlideAsReference: false          # 1 枚目の音声を参照音声にして残りを合成（irodori だけ。登録した声はサーバに残る）
+  # firstSlideAsReference: false          # 既定は true。false で 1 枚目を参照音声にしない（irodori だけ。true のとき登録した声はサーバに残る）
 slides:
   - image: slides/001.png                   # script.yaml からの相対パス
     text: |                                 # 元のテキスト（参考。render は使わない）
@@ -73,7 +73,7 @@ slides:
 | `voice.styleCaption` | 任意 | 話し方。文字列で、500 文字以下（コードポイントで数える）。空文字・空白だけは話し方なしと同じ。`irodori` のときだけ書ける | `穏やかに、はっきりと話す` |
 | `voice.reference` | 任意 | 参照音声（声の手本にする音声のファイル。[tts.md](tts.md) の「参照音声」）。空でない文字列で、`script.yaml` からの相対パス。ファイルがあり、拡張子と大きさが下の決まりに合う。`irodori` のときだけ書ける。`voice.voiceCaption` と併せては書けない | なし（参照音声を使わない） |
 | `voice.seed` | 任意 | シード（Irodori-TTS の合成の初めの雑音を決める数。[tts.md](tts.md) の「声のそろい方」）。0 以上 2147483647 以下の整数（`0` も使える）。`irodori` のときだけ書ける。`voice.reference` と併せても書ける | `42` |
-| `voice.firstSlideAsReference` | 任意 | 真偽値（`true` か `false`）。`true` のとき、動画に入れる最初のスライドの音声をサーバに参照音声として登録し、残りのスライドをその声で合成する（[tts.md](tts.md) の「1 枚目の音声を参照音声にする」）。`irodori` のときだけ書ける。`true` のときは `voice.reference` と併せては書けない。`voice.voiceCaption`・`voice.styleCaption`・`voice.seed` とは併せて書ける | `false` |
+| `voice.firstSlideAsReference` | 任意 | 真偽値（`true` か `false`）。`true` のとき、動画に入れる最初のスライドの音声をサーバに参照音声として登録し、残りのスライドをその声で合成する（[tts.md](tts.md) の「1 枚目の音声を参照音声にする」）。`irodori` のときだけ書ける。`true` を書いたときは `voice.reference` と併せては書けない。省いて `voice.reference` を書いたときは誤りにせず、参照音声を使い、1 枚目は参照音声にしない。`voice.voiceCaption`・`voice.styleCaption`・`voice.seed` とは併せて書ける | `true`（`voice.reference` を書いたときは `false`） |
 | `slides` | 必須 | 1つ以上の要素を持つ配列 | - |
 | `slides[].image` | 必須 | `script.yaml` からの相対パスで、ファイルがある | - |
 | `slides[].text`・`slides[].notes` | 任意 | 文字列 | 空 |
@@ -90,7 +90,7 @@ slides:
 - `voice.reference` の拡張子は `.wav`・`.flac`・`.mp3`・`.m4a`・`.ogg`・`.opus`・`.aac`・`.webm` のどれか（大文字と小文字は区別しない。例 `ME.WAV` もよい）。大きさは 1 バイト以上 20MB（20971520 バイト）以下。パスにあるのがファイルでない（フォルダなど）ときは、ファイルがないときと同じ誤りにする。
 - `voice.reference` そのものの確かめは、パス（絶対パス・フォルダの外）→ 拡張子 → ファイルがあるか → 大きさの順に行い、最初に当たった1件だけを報告する（例: フォルダにない `me.txt` は拡張子の誤りだけになる）。`voice.voiceCaption` と併せて書いた誤りは、これとは別に報告する。
 - `voice.reference` があるときは `voice.voiceCaption` を書けない（参照音声が声を決めるため）。両方を書いたときの誤りの場所は `voice.reference`。このとき `voice.voiceCaption` の既定は埋めない。`voice.styleCaption` は参照音声があっても書け、省けば既定を埋める。
-- `voice.firstSlideAsReference` は YAML の真偽値だけを受ける。`"true"`（文字列）・`1`（数）・`null` は型の誤り。`true` のときは `voice.reference` を書けない（声の手本が2つになるため）。両方を書いたときの誤りの場所は `voice.firstSlideAsReference`。`false` のときは、使わないのと同じなので、`voice.reference` と併せても誤りにしない。型の誤りのときは、`voice.reference` と併せた誤りは報告しない。`voice.reference` そのものの確かめ（パス・拡張子など）と、`voice.reference` と `voice.voiceCaption` を併せた誤りは、これとは別に報告する。
+- `voice.firstSlideAsReference` は YAML の真偽値だけを受ける。`"true"`（文字列）・`1`（数）・`null` は型の誤り。省いたときの値は、`voice` に `reference` のキーがなければ `true`、あれば `false`（キーがあるかで決め、`voice.reference` の値が誤りでも同じ）。`validate` と `render` は同じ決まりで値を決める。`true` を書いたときは `voice.reference` を書けない（声の手本が2つになるため）。両方を書いたときの誤りの場所は `voice.firstSlideAsReference`。この誤りにするのは `true` を書いたときだけで、省いたときは `voice.reference` と併せても誤りにしない（`voice.reference` だけを書いた `script.yaml` をそのまま使えるようにするため）。`false` を書いたときは、使わないのと同じなので、`voice.reference` と併せても誤りにしない。型の誤りのときは、`voice.reference` と併せた誤りは報告しない。`voice.reference` そのものの確かめ（パス・拡張子など）と、`voice.reference` と `voice.voiceCaption` を併せた誤りは、これとは別に報告する。
 - `voice.engine` に使えるのは [tts.md](tts.md) の「用語」の「エンジン」に挙げた名前だけ。
 - 項目とエンジンの組み合わせは次のとおり（`voice.engine` を省いたときは `voicevox` とみなす）。エンジンに合わない項目を書いたときは誤りとする。`voice.speed` はどのエンジンでも書ける。
 
@@ -108,7 +108,7 @@ slides:
 - エンジンに合わない `voice.reference` は、その誤りだけを報告し、ファイルは確かめない。
 - エンジンに合わない `voice.seed` は、その誤りだけを報告し、型と範囲は確かめない。
 - エンジンに合わない `voice.firstSlideAsReference` は、その誤りだけを報告し、型は確かめない。
-- `gemini` の声の名前が使えるかは `validate` では確かめず、`render` で確かめる（[tts.md](tts.md) の「Gemini」）。`validate` はどのエンジンにもつながない（`irodori` のときも、サーバにつながず、`IRODORI_URL` も読まない）。`voice.reference` は手元のファイルを見るだけで、サーバには送らない。`voice.firstSlideAsReference` が `true` でも、`validate` は何も登録しない。
+- `gemini` の声の名前が使えるかは `validate` では確かめず、`render` で確かめる（[tts.md](tts.md) の「Gemini」）。`validate` はどのエンジンにもつながない（`irodori` のときも、サーバにつながず、`IRODORI_URL` も読まない）。`voice.reference` は手元のファイルを見るだけで、サーバには送らない。`voice.firstSlideAsReference` が `true`（既定を含む）でも、`validate` は何も登録しない。
 
 ### 検証（validate）
 
@@ -143,7 +143,7 @@ slides:
 | `voice.seed` が数でない（文字列・真偽値・null） | `voice.seed` | `整数にしてください（<値>）`（例 `整数にしてください（"a"）`、`整数にしてください（true）`） |
 | `voice.seed` が数だが、整数でないか 0 以上 2147483647 以下でない | `voice.seed` | `0 以上 2147483647 以下の整数にしてください（<値>）`（例 `-1`・`2147483648`・`1.5`） |
 | `voice.firstSlideAsReference` が真偽値でない（文字列・数・null） | `voice.firstSlideAsReference` | `true か false にしてください（<値>）`（値の書き方は `voice.seed` の誤りと同じ。例 `true か false にしてください（"a"）`、`true か false にしてください（1）`、`true か false にしてください（null）`） |
-| `voice.firstSlideAsReference` が `true` で、`voice.reference` も書いた | `voice.firstSlideAsReference` | `voice.reference と併せては指定できません` |
+| `voice.firstSlideAsReference` に `true` を書き、`voice.reference` も書いた（省いたときは誤りにしない） | `voice.firstSlideAsReference` | `voice.reference と併せては指定できません` |
 | `slides[].image` が絶対パスか、フォルダの外を指す | `slides[<番号>].image` | `script.yaml のあるフォルダの中の相対パスにしてください` |
 | `slides[].image` のファイルがない | `slides[<番号>].image` | `ファイルがありません: <書かれたパス>` |
 | `slides` が空 | `slides` | `1 つ以上のスライドが要ります` |
@@ -191,3 +191,4 @@ slides:
 - **SCRIPT-018**: `IRODORI_URL` を模した Irodori に向けた `--json` 付きの `validate` で、`voice.engine: irodori` の `voice.seed` が `0`・`42`・`2147483647` のとき、また作業フォルダにある `ref/me.wav` を `voice.reference` に書いて `voice.seed: 7` と併せたときは、誤りにならず終了コード 0 になる。`voice.seed` が `-1`・`2147483648`・`1.5` のときは、それぞれ終了コード 1 で、`errors` に `path` が `voice.seed`、`message` が `0 以上 2147483647 以下の整数にしてください（-1）`・`0 以上 2147483647 以下の整数にしてください（2147483648）`・`0 以上 2147483647 以下の整数にしてください（1.5）` の誤りが入る。`"a"`（文字列）・`true` のときは、`message` がそれぞれ `整数にしてください（"a"）`・`整数にしてください（true）` になる。`voice.engine` を省くか `voicevox` にして、また `gemini` にして `voice.seed: 1` を書くと、`path` が `voice.seed` で `message` がそれぞれ `voicevox では指定できません`・`gemini では指定できません` の誤りになる。どのときも模した Irodori への要求が0回になる
 - **SCRIPT-019**: `IRODORI_URL` を模した Irodori に向けた `--json` 付きの `validate` で、`voice.engine: irodori` の `voice.firstSlideAsReference` が `true` のとき、`false` のとき、`false` を作業フォルダにある `ref/me.wav` を指す `voice.reference` と併せたとき、`true` を `voice.voiceCaption: 低めの男性の声`・`voice.styleCaption: 明るく`・`voice.seed: 7` と併せたときは、どれも誤りにならず終了コード 0 になる。`voice.firstSlideAsReference` が `"a"`（文字列）・`1`・`null` のときは、それぞれ終了コード 1 で、`errors` に `path` が `voice.firstSlideAsReference`、`message` が `true か false にしてください（"a"）`・`true か false にしてください（1）`・`true か false にしてください（null）` の誤りが入る。`true` を `voice.reference: ref/me.wav` と併せると、`path` が `voice.firstSlideAsReference`、`message` が `voice.reference と併せては指定できません` の誤りになる。`"a"` を `voice.reference: ref/me.wav` と併せたときは、`errors` が型の誤りの1件だけになる。`voice.engine` を省くか `voicevox` にして、また `gemini` にして `voice.firstSlideAsReference: true` を書くと、`path` が `voice.firstSlideAsReference` で `message` がそれぞれ `voicevox では指定できません`・`gemini では指定できません` の誤りになり、値が `"a"` のときも `path` が `voice.firstSlideAsReference` の誤りはこの1件だけになる。どのときも模した Irodori への要求が0回になる
 - **SCRIPT-020**: 資料の URL と手元の資料のフォルダのそれぞれを `fetch --engine irodori` で取得したとき、`script.yaml` の `voice` に `firstSlideAsReference` と `seed` のキーがなく、その `script.yaml` を `validate` すると誤りがない
+- **SCRIPT-021**: `IRODORI_URL` を模した Irodori に向けた `--json` 付きの `validate` で、`voice.engine: irodori` に、作業フォルダにある `ref/me.wav` を指す `voice.reference` を書き、`voice.firstSlideAsReference` を省いたとき、誤りにならず終了コード 0 になる。同じ `voice.reference` に `voice.firstSlideAsReference: true` を書き足すと、終了コード 1 で、`errors` に `path` が `voice.firstSlideAsReference`、`message` が `voice.reference と併せては指定できません` の誤りが入る。`voice: {engine: irodori}` だけ（`voice.firstSlideAsReference` も `voice.reference` も省く）の `script.yaml` は誤りにならない。どのときも模した Irodori への要求が0回になる

@@ -486,4 +486,20 @@ describe("irodori の参照音声", () => {
     }
     expect(fake.requests).toHaveLength(0);
   });
+
+  test("SCRIPT-021: voice.firstSlideAsReference を省いて voice.reference を書いても誤りにならず、true を書いて併せると誤りで、サーバにはつながない", async () => {
+    await put("ref/me.wav", Buffer.from("RIFFdummy"));
+    const omitted = await validateVoice("  engine: irodori\n  reference: ref/me.wav\n");
+    expect(omitted.errors).toEqual([]);
+    expect(omitted.code).toBe(0);
+
+    const both = await validateVoice("  engine: irodori\n  reference: ref/me.wav\n  firstSlideAsReference: true\n");
+    expect(both.code).toBe(1);
+    expect(both.errors).toContainEqual({ path: "voice.firstSlideAsReference", message: "voice.reference と併せては指定できません" });
+
+    const plain = await validateVoice("  engine: irodori\n");
+    expect(plain.errors).toEqual([]);
+    expect(plain.code).toBe(0);
+    expect(fake.requests).toHaveLength(0);
+  });
 });

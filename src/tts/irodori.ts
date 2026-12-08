@@ -19,8 +19,8 @@ import { wavDuration } from "./wav.js";
  * API キーは扱わない（環境変数からも設定からも読まず、`Authorization` のヘッダーも付けない）。
  * 参照音声（`voice.reference`）があるときは、合成の前に `POST /v1/audio/voices` でサーバに登録し、登録した声で読み上げる。
  * 合成の要求には、シード（`irodori.seed`）を必ず入れる（1本の動画の中で声をそろえるため）。
- * `voice.firstSlideAsReference` が `true` のときは、基準のスライドの音声を同じ口で登録し、残りのスライドをその声で読み上げる。
- * 決定の経緯は docs/adr/2026-12-08-irodori-first-slide-reference.md と docs/adr/2026-12-08-irodori-reference-voice.md。
+ * `voice.firstSlideAsReference` が `true` のとき（省いて `voice.reference` がないときを含む）は、基準のスライドの音声を同じ口で登録し、残りのスライドをその声で読み上げる。
+ * 決定の経緯は docs/adr/2026-12-08-irodori-first-slide-reference-default.md と docs/adr/2026-12-08-irodori-reference-voice.md。
  */
 
 export const IRODORI_URL_ENV = "IRODORI_URL";

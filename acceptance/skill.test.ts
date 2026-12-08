@@ -209,13 +209,18 @@ describe("skill install の Irodori-TTS の選び方と台本の書き方", () =
 });
 
 describe("skill install の firstSlideAsReference", () => {
-  test("SKILL-025: voice.firstSlideAsReference を seed を変えてもそろわないときに提案し、了承・サーバに残・作り直を書き、人が言い出していないのに true にせず、upload がない", async () => {
+  test("SKILL-026: voice.firstSlideAsReference が既定で 1 枚目を参照音声にすること・サーバに残ること・作り直しになること・同じ声にならないことがあること・false を書けることを書き、人が言い出していないのに書かず、true の書き方と upload がない", async () => {
     const text = await installedSkill();
+    const lines = text.split("\n");
     expect(text).toContain("voice.firstSlideAsReference");
-    expect(text.split("\n").some((line) => line.includes("voice.firstSlideAsReference") && line.includes("true") && line.includes("了承"))).toBe(true);
-    expect(text.indexOf("voice.firstSlideAsReference")).toBeGreaterThan(text.indexOf("`voice.seed`"));
-    for (const part of ["了承", "サーバに残", "作り直"]) expect(text, part).toContain(part);
-    expect(text).toMatch(/voice\.firstSlideAsReference[^\n]*(言い出していない|人が言い出)|(言い出していない|人が言い出)[^\n]*voice\.firstSlideAsReference/);
+    expect(lines.some((line) => line.includes("voice.firstSlideAsReference") && /既定で、?\s?1 枚目の音声を参照音声に/.test(line))).toBe(true);
+    // irodori を選ぶ前に伝えることの行に、1 枚目の音声がサーバに登録されて残ることがある。
+    expect(lines.some((line) => line.includes("選ぶ前に") && line.includes("`irodori`") && /1 枚目の音声が[^\n]*サーバに登録されて、?サーバに残/.test(line))).toBe(true);
+    expect(text).toMatch(/1 枚目を直すと、2 枚目以降が全部作り直/);
+    expect(text).toMatch(/完全には同じ声にならないことがある/);
+    expect(text).toContain("voice.firstSlideAsReference: false");
+    expect(text).toMatch(/言い出していないのに[^\n]*`voice\.firstSlideAsReference` を書かない/);
+    expect(text).not.toContain("firstSlideAsReference: true");
     expect(text).not.toContain("upload");
   });
 });
