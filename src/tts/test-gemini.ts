@@ -1,14 +1,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
-/** 単体テスト用の模した Gemini API。受けた要求を記録する。 */
+/** 単体テスト用の模した Gemini API（Interactions API の形）。受けた要求を記録する。 */
 
 /** テストで使うダミーの API キー（本物の形に見えない値）。 */
 export const DUMMY_GEMINI_KEY = "test-dummy-key";
 
 export interface FakeGeminiRequest {
   method: string;
-  /** path と query（例 `/v1beta/models/m:generateContent`）。 */
+  /** path と query（例 `/v1beta/interactions`）。 */
   url: string;
   headers: IncomingMessage["headers"];
   body: string;
@@ -29,9 +29,32 @@ export function silentPcm(seconds: number, sampleRate = 24000): Buffer {
   return Buffer.alloc(Math.round(seconds * sampleRate) * 2);
 }
 
-/** 音声を1つ持つ generateContent の応答。 */
-export function audioResponse(data: string, mimeType = "audio/L16;codec=pcm;rate=24000"): string {
-  return JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType, data } }] }, finishReason: "STOP" }] });
+/** Interactions API の path。 */
+export const INTERACTIONS_PATH = "/v1beta/interactions";
+
+/** 音声の content（`data` は base64）を順に持つ、Interactions の成功の応答。`mimeType` を省けば `mime_type` を付けない。 */
+export function audioResponse(data: string | string[], mimeType?: string): string {
+  const content = (Array.isArray(data) ? data : [data]).map((item) => ({
+    type: "audio",
+    data: item,
+    ...(mimeType === undefined ? {} : { mime_type: mimeType }),
+  }));
+  return JSON.stringify({ id: "interaction-test", status: "completed", steps: [{ type: "model_output", content }] });
+}
+
+/** 429 の本文。`google.rpc.QuotaFailure`（`quotaId`・`quotaValue`）と、`retryDelay` があれば `google.rpc.RetryInfo` を `error.details` に持つ。 */
+export function quotaBody(quotaId: string, quotaValue?: string | number, retryDelay?: string): unknown {
+  return {
+    error: {
+      code: 429,
+      message: "quota",
+      status: "RESOURCE_EXHAUSTED",
+      details: [
+        { "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId, ...(quotaValue === undefined ? {} : { quotaValue }) }] },
+        ...(retryDelay === undefined ? [] : [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay }]),
+      ],
+    },
+  };
 }
 
 /** 状態コードと JSON の本文で応える。 */
@@ -65,8 +88,8 @@ export async function startFakeGemini(): Promise<FakeGemini> {
   return fake;
 }
 
-/** 要求の本文の送る文（`contents[0].parts[0].text`）。 */
-export function sentText(request: FakeGeminiRequest): string {
-  const body = JSON.parse(request.body) as { contents: { parts: { text: string }[] }[] };
-  return body.contents[0]?.parts[0]?.text ?? "";
+/** 要求の本文の、読み上げる文の content（`input[0].content[0]`）。 */
+export function sentContent(request: FakeGeminiRequest): { type?: string; text?: string; annotations?: unknown } {
+  const body = JSON.parse(request.body) as { input?: { content?: { type?: string; text?: string; annotations?: unknown }[] }[] };
+  return body.input?.[0]?.content?.[0] ?? {};
 }

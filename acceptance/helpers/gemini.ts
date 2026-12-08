@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 /**
- * 模した Gemini API（docs/spec/operations.md の「外のサービスの差し替え」）。受けた要求を記録し、`reply` が返す応答を返す。
+ * 模した Gemini API（Interactions API の形。docs/spec/operations.md の「外のサービスの差し替え」）。受けた要求を記録し、`reply` が返す応答を返す。
  */
 
 export interface GeminiRecorded {
@@ -35,10 +35,36 @@ export function silentPcm(seconds: number, rate = 24000): Buffer {
   return Buffer.alloc(Math.round(seconds * rate) * 2);
 }
 
-/** 音声を `inlineData` に持つ成功の応答。 */
-export function audioReply(data: Buffer | string, mimeType = "audio/L16;codec=pcm;rate=24000"): GeminiReply {
-  const encoded = typeof data === "string" ? data : data.toString("base64");
-  return { json: { candidates: [{ content: { parts: [{ inlineData: { mimeType, data: encoded } }] }, finishReason: "STOP" }] } };
+/** Interactions API の path。 */
+export const INTERACTIONS_PATH = "/v1beta/interactions";
+
+/** `google.rpc.RetryInfo` の `retryDelay`（例 `5s`）を持つ `error.details`。 */
+export function retryInfo(retryDelay: string): unknown[] {
+  return [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay }];
+}
+
+/** `google.rpc.QuotaFailure`（`violations[0]` に `quotaId` と、あれば `quotaValue`）を持つ `error.details`。 */
+export function quotaFailure(quotaId: string, quotaValue?: string): unknown[] {
+  return [
+    {
+      "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+      violations: [{ quotaMetric: "generativelanguage.googleapis.com/generate_requests_per_model_per_day", quotaId, ...(quotaValue === undefined ? {} : { quotaValue }) }],
+    },
+  ];
+}
+
+/**
+ * 音声の content を `steps[]` の `model_output` に順に持つ成功の応答。文字列はそのまま `data` に入れる（base64 でない値を返すため）。
+ * `mimeType` を省けば `mime_type` を付けない。
+ */
+export function audioReply(data: Buffer | string | readonly (Buffer | string)[], mimeType?: string): GeminiReply {
+  const items = typeof data === "string" || Buffer.isBuffer(data) ? [data] : data;
+  const content = items.map((item) => ({
+    type: "audio",
+    data: typeof item === "string" ? item : item.toString("base64"),
+    ...(mimeType === undefined ? {} : { mime_type: mimeType }),
+  }));
+  return { json: { id: "interaction-test", status: "completed", steps: [{ type: "model_output", content }] } };
 }
 
 /** Gemini の誤りの応答。 */
@@ -83,21 +109,20 @@ export async function startGemini(reply?: FakeGemini["reply"]): Promise<FakeGemi
   return fake;
 }
 
-/** 要求の本文から、送る文（`contents` の中の文字列をつないだもの）を取り出す。 */
-export function sentText(request: GeminiRecorded): string {
-  const body = JSON.parse(request.body) as { contents?: unknown };
-  const texts: string[] = [];
-  const walk = (value: unknown): void => {
-    if (typeof value === "string") texts.push(value);
-    else if (Array.isArray(value)) value.forEach(walk);
-    else if (value && typeof value === "object") Object.values(value).forEach(walk);
-  };
-  walk(body.contents);
-  return texts.join("\n");
+/** 要求の本文（Interactions API の形）。 */
+export interface SentBody {
+  model?: unknown;
+  input?: { type?: unknown; content?: { type?: unknown; text?: unknown; annotations?: { type?: unknown; style?: unknown }[] }[] }[];
+  response_format?: { type?: unknown };
+  generation_config?: { speech_config?: { voice?: unknown }[] };
+  [key: string]: unknown;
 }
 
-/** 要求の本文の `voiceName`。 */
-export function sentVoiceName(request: GeminiRecorded): unknown {
-  const body = JSON.parse(request.body) as { generationConfig?: { speechConfig?: { voiceConfig?: { prebuiltVoiceConfig?: { voiceName?: unknown } } } } };
-  return body.generationConfig?.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName;
+export function sentBody(request: GeminiRecorded): SentBody {
+  return JSON.parse(request.body) as SentBody;
+}
+
+/** 要求の本文の、読み上げる文の content（`input[0].content[0]`）。 */
+export function sentContent(request: GeminiRecorded): NonNullable<NonNullable<SentBody["input"]>[number]["content"]>[number] {
+  return sentBody(request).input?.[0]?.content?.[0] ?? {};
 }

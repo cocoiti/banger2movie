@@ -41,6 +41,7 @@ banger.page の CLI の `banger skill install` と同じく、`banger2movie skil
   - 手元の資料から作った動画を人が上げる前に、資料を公開してもらい、`script.yaml` の `source.url` を公開後の URL に直して `render` をやり直す（説明欄に元の資料の行を入れるため）。
 - 手順: `banger2movie fetch <URL> --json` → `script.yaml` の各スライドの `text`・`notes` とスライドの画像を見て `narration` を書く → `banger2movie validate <dir> --json` で誤りと未記入がないことを確かめる → `banger2movie render <dir> --json` → 動画のパスと `description.txt` のパスを人に示し、確かめてもらう。YouTube には人が YouTube Studio で上げる（エージェントは上げない）。
 - 台本の書き方: `source.lang` の言語で書く。資料・ノートに書かれていない事実を足さない。1枚あたり数文にする。話者に合わせた口調にする（ずんだもんなら語尾を「〜のだ」「〜なのだ」にする）。`overview` などの `skip: true` のスライドには書かなくてよい。
+  - `voice.engine` が `gemini` のとき: 口調・感情・速さは、台本の語尾でなく `voice.instruction` に短い句で書く（例 `落ち着いた、聞き取りやすい声で`）。指示は台本に混ざらず、読み上げられない。多くの場合は指示なしで足りる。指示に年齢・性別・名前・恒久の訛りと、「声を変えない」のような話し方でない指示は書かない（[tts.md](tts.md) の「話し方（style）」）。`<指示>: <台本>` の形で指示が台本の前に付く、という説明は書かない。
 - `script.yaml` の項目と決まり（[script.md](script.md) の「項目の決まり」と同じ内容）。
 - 他人の資料かもしれないときの注意（[fetch.md](fetch.md)）: 注意が出たら、その文言をそのまま人に示し、人が進めてよいと言うまで `--yes` を付けない。
 - 終了コード（0〜3）と `--json` の形（[cli.md](cli.md)）。終了コード 3 で `confirmation-required` のときは、`warnings` と `error.message` を人に示し、人が了承してから `--yes` を付けて実行し直す。
@@ -62,3 +63,4 @@ banger.page の CLI の `banger skill install` と同じく、`banger2movie skil
 - **SKILL-016**: 入れた `SKILL.md` に、`fetch`・`validate`・`render` のコマンド、`narration`、「事実を足さない」旨、「のだ」の口調、他人の資料の注意で人の了承なしに `--yes` を付けないこと、動画のパスを人に示して確かめてもらうこと、`YouTube Studio` で人が上げることが書かれ、`upload` の文字列がない
 - **SKILL-017**: 入れた `SKILL.md` に、終了コード 3 と `confirmation-required` の扱い、`fetch` に資料の URL を渡すことが書かれ、`--privacy`・`authorization-required`・`generate` の文字列がない
 - **SKILL-018**: 入れた `SKILL.md` の資料の取り方に、手元の資料のフォルダを `fetch` に渡すこと、MCP の `get` と `include_html`、`list`、`--url`、`--user`、`username-required`、一度も上げていない資料は MCP では取れないこと、人が上げる前に `script.yaml` の `source.url` を公開後の URL に直して `render` をやり直すことが書かれ、`source-local` の文字列がない
+- **SKILL-019**: 入れた `SKILL.md` に、`gemini` のとき `voice.instruction` で口調・感情・速さを指定すること、指示は読み上げられないこと、例 `落ち着いた、聞き取りやすい声で`、年齢・性別・名前を指示に入れないことが書かれ、`<指示>: <台本>` の文字列がない

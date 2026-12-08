@@ -5,7 +5,7 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { Io } from "../io.js";
 import { run } from "../main.js";
-import { audioResponse, DUMMY_GEMINI_KEY, sendJson, silentPcm, sentText, startFakeGemini, type FakeGemini } from "../tts/test-gemini.js";
+import { audioResponse, DUMMY_GEMINI_KEY, INTERACTIONS_PATH, sendJson, sentContent, silentPcm, startFakeGemini, type FakeGemini } from "../tts/test-gemini.js";
 import { startFakeVoicevox, synthesisCount, type FakeVoicevox } from "../tts/test-voicevox.js";
 import { writeFakeFfmpeg, writesLastArg } from "../video/test-ffmpeg.js";
 
@@ -240,7 +240,10 @@ describe("render（gemini）", () => {
     const { code, stdout } = await exec(["render", dir, "--json"], geminiEnv());
     expect(code).toBe(0);
     expect(JSON.parse(stdout)).toMatchObject({ ok: true, duration: 4, slides: 2 });
-    expect(gemini.requests.map(sentText)).toEqual(["一枚目", "二枚目"]);
+    expect(gemini.requests.map(sentContent)).toEqual([
+      { type: "text", text: "一枚目" },
+      { type: "text", text: "二枚目" },
+    ]);
     expect(fake.requests).toHaveLength(0);
     expect(await readFile(join(dir, "description.txt"), "utf8")).toBe(
       "題名\n\n元の資料: https://banger.page/alice/talk/v/2\n作者: Alice（@alice）\n\n読み上げ: Google Gemini TTS\n",
@@ -257,16 +260,14 @@ describe("render（gemini）", () => {
     gemini = await startFakeGemini();
   });
 
-  test("設定の geminiModel を変えると作り直し、モデルを path に入れる", async () => {
+  test("設定の geminiModel を変えると作り直し、モデルを path でなく本文の model に入れる", async () => {
     await writeScript(TWO_SLIDES, GEMINI_VOICE);
     await exec(["render", dir], geminiEnv());
     expect((await exec(["config", "set", "geminiModel", "m-config"])).code).toBe(0);
     gemini.requests.length = 0;
     expect((await exec(["render", dir], geminiEnv())).code).toBe(0);
-    expect(gemini.requests.map((r) => r.url)).toEqual([
-      "/v1beta/models/m-config:generateContent",
-      "/v1beta/models/m-config:generateContent",
-    ]);
+    expect(gemini.requests.map((r) => r.url)).toEqual([INTERACTIONS_PATH, INTERACTIONS_PATH]);
+    expect(gemini.requests.map((r) => (JSON.parse(r.body) as { model: unknown }).model)).toEqual(["m-config", "m-config"]);
   });
 
   test("API キーがないときは、声の名前より先に gemini-api-key-missing で、要求せず音声を作らない", async () => {
@@ -307,7 +308,7 @@ describe("render（gemini）", () => {
   test("混み合っているときは --json でも再試行の知らせを標準エラーに出し、標準出力は JSON 1つだけ", async () => {
     await writeScript(TWO_SLIDES, GEMINI_VOICE);
     gemini.respond = (res, index) => {
-      if (index === 0) sendJson(res, 429, {});
+      if (index === 0) sendJson(res, 503, {});
       else res.end(audioResponse(silentPcm(0.1).toString("base64")));
     };
     const { code, stdout, stderr } = await exec(["render", dir, "--json"], geminiEnv());
