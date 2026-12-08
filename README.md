@@ -6,6 +6,16 @@ This README has two parts: [For humans](#for-humans) (what you do and decide) an
 
 ## For humans
 
+### Demo videos
+
+Three videos made from the same deck, [banger.page/cocoiti/banger2movie](https://banger.page/cocoiti/banger2movie). Only the voice differs. Watch them to hear what each engine sounds like (each voice is one example; you can change it in the settings):
+
+| Voice | Watch | How to change the voice |
+|---|---|---|
+| VOICEVOX (ずんだもん) | https://youtu.be/OebtwvzSEvw | Choose the speaker with `voice.speaker` (or `fetch --speaker`). |
+| Gemini TTS (Kore) | https://youtu.be/lDaQ2dcsAaM | `voice.speaker` is the voice name (default `Kore`), and `voice.instruction` is the way of speaking. |
+| Irodori-TTS | https://youtu.be/7gNW68pM2eM | The voice is described in words. This video used `voice.voiceCaption: 若くてかわいらしい、明るい女の子の声` and `voice.styleCaption: 明るく元気に、にこやかに話す`, which differ from the defaults (`落ち着いた、聞き取りやすい女性の声`). |
+
 ### What it does
 
 1. You give the presentation (a banger.page URL, or a local deck folder) to your AI agent.
@@ -69,7 +79,7 @@ Three engines can read the narration aloud. If you say nothing, the agent uses V
 
 | | VOICEVOX (default) | Gemini TTS (optional) | Irodori-TTS (optional) |
 |---|---|---|---|
-| What you need | Docker, to run the VOICEVOX engine on your machine | A Gemini API key in the `GEMINI_API_KEY` environment variable | An Irodori-TTS server running on your machine (no API key): Python, `uv`, about 5GB of disk for the model, and a GPU or Apple Silicon (it also runs on a CPU, but slowly). Synthesis worked on Apple Silicon (MPS) on 2026-12-08 |
+| What you need | Docker, to run the VOICEVOX engine on your machine | A Gemini API key in the `GEMINI_API_KEY` environment variable | An Irodori-TTS server running on your machine (no API key), started either with `uv` directly (Python and `uv`; fast on a GPU or Apple Silicon) or with Docker (CPU, slow). About 5GB of disk for the model. See [the two ways to run the server](#text-to-speech-irodori-tts-optional). Synthesis worked on Apple Silicon (MPS) on 2026-12-08 |
 | Cost | Free | Calls to the Gemini API may be billed by Google | Free (it uses your machine's power) |
 | Where the text goes | Stays on your machine | The narration text of each slide (and `voice.instruction`) is sent to Google. On the free tier, Google may use what you send to improve its products; the paid tier is handled differently (see the [Gemini API terms](https://ai.google.dev/gemini-api/terms)) | Stays on your machine |
 | Default voice | ずんだもん | `Kore` (default model `gemini-3.8-flash-tts`) | A voice described in words (`voice.voiceCaption`), or your own reference audio (`voice.reference`) |
@@ -163,6 +173,15 @@ Instead of VOICEVOX, you can use Google's Gemini API text-to-speech by setting `
 [Irodori-TTS](https://github.com/Aratako/Irodori-TTS) is a Japanese text-to-speech model. Instead of VOICEVOX, you can have a server of [Aratako/Irodori-TTS-Server](https://github.com/Aratako/Irodori-TTS-Server) (an OpenAI-compatible HTTP server) on your machine read the narration, by setting `voice.engine: irodori` in `script.yaml` (or `banger2movie fetch ... --engine irodori` for the draft). banger2movie neither starts nor stops the server, needs no API key (start the server without one; `IRODORI_API_KEY` is not read), and sends nothing outside your machine.
 
 - Set up the server (as in the official README of Aratako/Irodori-TTS-Server, read on 2026-12-08): clone it, then run `uv sync` in its folder. You need Python and `uv`, and a GPU or Apple Silicon (a CPU works, but slowly). On first start the server gets the model, about 4.8GB (allow about 5GB of disk; it is kept in the Hugging Face cache). If the build of `sentencepiece` fails during `uv sync`, `CMAKE_POLICY_VERSION_MINIMUM=3.5 uv sync` was needed on a Mac on 2026-12-08 (this can change).
+- Running the server: you can choose between two ways (as checked on 2026-12-08). Speed is the main difference.
+
+  | | `uv` directly | Docker (the official image) |
+  |---|---|---|
+  | Speed | Uses an Apple Silicon (MPS) or other GPU, so it is fast: about 7 seconds of speech took 21 seconds the first time. | Runs on a CPU, so it is slow: 6.9 seconds of speech took about 140 seconds. |
+  | You need | Python and `uv` (the steps above). | Docker. On Apple Silicon, the official image cannot be built on linux/arm64, because there is no wheel of torchcodec for it. It builds as linux/amd64 (under Rosetta) once `cmake` is added to the Dockerfile, because there is no wheel of sentencepiece 0.1.99 for Python 3.12. |
+  | Start it | `uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088` | Use `--rm` and open the port only to your machine (`-p 127.0.0.1:8088:8088`), as with VOICEVOX. |
+
+  On Apple Silicon, running it with `uv` is much faster than Docker.
 - Start the server yourself, for example `uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088` in the server's folder. The URL defaults to `http://127.0.0.1:8088`. To use another one, set the `IRODORI_URL` environment variable or `banger2movie config set irodoriUrl <URL>` (`IRODORI_URL` takes precedence). "Nothing is sent outside your machine" holds only while the URL points to your own machine: if you point it to another machine, the narration and the reference audio go to that machine with no encryption and no key. Keep the server on `--host 127.0.0.1`; to use a server on another machine, bring its port to `127.0.0.1` with something like SSH port forwarding.
 - The voice is decided by words, not by a list of names: `voice.voiceCaption` describes the voice (default `落ち着いた、聞き取りやすい女性の声`) and `voice.styleCaption` the way of speaking (default `穏やかに、はっきりと話す`). Neither is read aloud. `voice.model` (default `irodori-tts`) is the model name passed to the server; which model is really used depends on how you started the server.
 - An example of `voice` in `script.yaml`:
@@ -184,8 +203,6 @@ Instead of VOICEVOX, you can use Google's Gemini API text-to-speech by setting `
 - Using the first slide as the voice model: `voice.firstSlideAsReference` (`true` or `false`, default `true`; it is not used when you write `voice.reference`) keeps the voice the same within one video. With `true`, `render` synthesizes the first slide that goes into the video as usual (from `voice.voiceCaption`), registers that audio with the server as a reference voice, and synthesizes the remaining slides in that voice. The registered voice will remain on the server (banger2movie does not delete it), and if you later fix the first slide, all the remaining slides are re-synthesized. Write `voice.firstSlideAsReference: false` to turn it off: nothing is registered, and only the seed keeps the voice the same. Turning it on or off makes the remaining slides (not the first one) again on the next `render`, so audio made by a version whose default was `false` (a working folder without this line and without `voice.reference`) is re-synthesized once, from the second slide on, on the next `render`. Writing `true` cannot be combined with `voice.reference`, and the remaining slides imitate the first slide's audio, so the voices may still not match exactly.
 - Reference audio: `voice.reference` is the path (relative to `script.yaml`, inside the working folder) of an audio file whose voice is the model for the narration. It replaces `voice.voiceCaption`: remove `voiceCaption` when you write `reference`, because writing both is an error. `render` registers the file with the server, and the registered voice stays on the server (banger2movie does not delete it). Use only a voice whose owner has given permission, and do not imitate someone else's voice (see [Terms and credits](#terms-and-credits)).
 - Timeout: `render` waits up to 600 seconds for the server to synthesize one slide; if your server is slow (for example on a CPU), set the `BANGER2MOVIE_IRODORI_TIMEOUT_MS` environment variable (in milliseconds) to make it wait longer.
-- Speed (as checked on 2026-12-08): with `uv` directly on Apple Silicon (MPS), about 7 seconds of speech took 21 seconds the first time. With the official Docker image on CPU, 6.9 seconds of speech took about 140 seconds. On Apple Silicon, running it with `uv` is much faster than Docker.
-- Docker on Apple Silicon (as checked on 2026-12-08): the official Docker image cannot be built on linux/arm64, because there is no wheel of torchcodec for it. It builds as linux/amd64 (under Rosetta) once `cmake` is added to the Dockerfile, because there is no wheel of sentencepiece 0.1.99 for Python 3.12. If you run it in Docker, use `--rm` and open the port only to your machine (`-p 127.0.0.1:8088:8088`), as with VOICEVOX.
 - To check that the server is up: `GET /health` answers 200 with JSON (`status` is `ok`, and `runtime.loaded` tells whether the model is loaded). The reply is a WAV of 48 kHz, mono, 16 bit.
 - When the server is busy or still loading the model (HTTP 503), `render` waits and tries again, up to three times per slide. When it cannot connect, `render` stops and tells you the URL.
 
