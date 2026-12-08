@@ -82,10 +82,11 @@ export class Sandbox {
       stdout.setEncoding("utf8").on("data", (chunk: string) => {
         output += chunk;
         options.onOutput?.(output.replaceAll("\r\n", "\n"));
-        // 問いが出る前に答えを送ると読み落とされることがあるので、問いを見てから送り、入力を閉じる。
+        // 問いが出る前に答えを送ると読み落とされることがあるので、問いを見てから送る。
+        // 送ったあとすぐ入力を閉じると、macOS の script が擬似端末へ ^D（入力の終わり）を書き、CLI が答えより先に EOF を読んで「中止しました」になることがある（#74）。閉じるのは script の終了コードを受けてから。
         if (!answered && options.answer !== undefined && output.includes("[y/N] ")) {
           answered = true;
-          stdin.end(`${options.answer}\n`);
+          stdin.write(`${options.answer}\n`);
         }
       });
       stderr.setEncoding("utf8").on("data", (chunk: string) => {
