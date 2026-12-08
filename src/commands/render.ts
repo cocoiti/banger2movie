@@ -34,7 +34,8 @@ export const renderCommand: Command = {
   ],
   options: {},
   arity: { min: 1, max: 1 },
-  async run({ positionals, out, io }) {
+  stopsOnSignal: true,
+  async run({ positionals, out, io, signal }) {
     const { scriptPath, workDir } = await resolveTarget(positionals[0] as string);
     const { script, missingNarration } = assertNoScriptErrors(await loadScript(scriptPath), out);
     if (missingNarration.length > 0) {
@@ -52,6 +53,7 @@ export const renderCommand: Command = {
         script,
         voiceKey: await voiceKeyParts(script.voice, io.env, reference),
         openEngine: (): Promise<TtsEngine> => openEngine(script.voice, { env: io.env, stderr: (text) => io.stderr(text), reference }),
+        signal,
         onSlide: (slide) => {
           const path = relative(workDir, slide.wav);
           out.info(slide.cached ? `作ってある音声を使います: ${path}` : `音声を作りました: ${path}（${slide.duration} 秒）`);
@@ -69,8 +71,9 @@ export const renderCommand: Command = {
 
     const slides = videoSlides(script, audio);
     out.info("動画を組み立てています");
-    const video = await buildVideo({ ffmpeg, workDir, video: script.video, slides });
-    // 動画を置き換えたあとに書く。組み立てに失敗したときは前の description.txt に触らない。
+    const video = await buildVideo({ ffmpeg, workDir, video: script.video, slides, signal });
+    // 動画を置き換えたあとに書く。組み立てに失敗したとき・シグナルで止められたときは前の description.txt に触らない。
+    // 動画を置き換えたあとは中止を見ずに書き終える（video.mp4 と description.txt を食い違わせない）。
     const description = join(workDir, DESCRIPTION_FILE);
     await writeFileAtomic(description, descriptionText(script.source, credit));
 

@@ -2,18 +2,21 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Io } from "../io.js";
 import { run } from "../main.js";
+import type { StopSignal } from "../stop.js";
 import { audioResponse, DUMMY_GEMINI_KEY, INTERACTIONS_PATH, sendJson, sentContent, silentPcm, startFakeGemini, type FakeGemini } from "../tts/test-gemini.js";
 import { irodoriWav, SPEECH_PATH, startFakeIrodori, VOICES_PATH, type FakeIrodori } from "../tts/test-irodori.js";
 import { startFakeVoicevox, synthesisCount, type FakeVoicevox } from "../tts/test-voicevox.js";
-import { writeFakeFfmpeg, writesLastArg } from "../video/test-ffmpeg.js";
+import { isAlive, readPid, writeFakeFfmpeg, writesLastArg, writesPidAndWaits } from "../video/test-ffmpeg.js";
 
 let dir: string;
 let bin: string;
 let ffmpeg: string;
 let fake: FakeVoicevox;
+/** 実行中の render が受けているシグナルの口（受けていなければ undefined）。呼ぶと、そのシグナルを受けたことになる。 */
+let sendSignal: ((signal: StopSignal) => void) | undefined;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "banger2movie-render-"));
@@ -44,6 +47,12 @@ async function exec(argv: string[], vars: Record<string, string> = { VOICEVOX_UR
     },
     stdin: new PassThrough(),
     stdinIsTTY: false,
+    onStopSignal: (listener) => {
+      sendSignal = listener;
+      return () => {
+        sendSignal = undefined;
+      };
+    },
     env: { HOME: dir, XDG_CONFIG_HOME: join(dir, "xdg"), ...env },
   };
   const code = await run(argv, io);
@@ -211,6 +220,58 @@ describe("render", () => {
     expect(code).toBe(1);
     expect(JSON.parse(stdout).error.code).toBe("tts-failed");
     expect(await readdir(join(dir, "audio")).catch(() => [])).toEqual([]);
+  });
+});
+
+describe("render（シグナルで止められたとき）", () => {
+  test("動画の組み立ての途中で SIGINT を受けたら、ffmpeg を止めて 130 で終わり、--json でも標準出力は空で、前の video.mp4 と description.txt を変えない", async () => {
+    await writeScript(TWO_SLIDES);
+    await writeFile(join(dir, "video.mp4"), "前の動画");
+    await writeFile(join(dir, "description.txt"), "前の説明\n");
+    const pidFile = join(bin, "pid");
+    const waiting = await writeFakeFfmpeg(bin, writesPidAndWaits(pidFile), "waiting-ffmpeg");
+    const running = exec(["render", dir, "--json"], { VOICEVOX_URL: fake.url, FFMPEG_PATH: waiting });
+    const pid = await vi.waitFor(() => readPid(pidFile));
+    sendSignal?.("SIGINT");
+    const { code, stdout } = await running;
+    expect(code).toBe(130);
+    expect(stdout).toBe("");
+    expect(isAlive(pid)).toBe(false);
+    expect(await readFile(join(dir, "video.mp4"), "utf8")).toBe("前の動画");
+    expect(await readFile(join(dir, "description.txt"), "utf8")).toBe("前の説明\n");
+    expect((await readdir(dir)).sort()).toEqual(["audio", "description.txt", "script.yaml", "slides", "video.mp4"]);
+  });
+
+  test("合成の応答を待つ間に SIGTERM を受けたら、応答を待たずに 143 で終わり、標準出力は空で、audio/ に何も残さない", async () => {
+    await writeScript(TWO_SLIDES);
+    // 合成の要求に応答を返さない。
+    fake.synthesis = () => {};
+    const running = exec(["render", dir, "--json"]);
+    await vi.waitFor(() => expect(synthesisCount(fake)).toBe(1));
+    sendSignal?.("SIGTERM");
+    const { code, stdout } = await running;
+    expect(code).toBe(143);
+    expect(stdout).toBe("");
+    expect(await readdir(join(dir, "audio")).catch(() => [])).toEqual([]);
+    expect((await readdir(dir)).sort()).toEqual(["script.yaml", "slides"]);
+  });
+
+  test("後始末の間に重ねてシグナルを受けても、最初のシグナルの終了コードで終わる", async () => {
+    await writeScript(TWO_SLIDES);
+    fake.synthesis = () => {};
+    const running = exec(["render", dir]);
+    await vi.waitFor(() => expect(synthesisCount(fake)).toBe(1));
+    sendSignal?.("SIGTERM");
+    sendSignal?.("SIGINT");
+    expect((await running).code).toBe(143);
+  });
+
+  test("render が終わったら、シグナルを受けるのをやめる", async () => {
+    await writeScript(TWO_SLIDES);
+    const running = exec(["render", dir]);
+    await vi.waitFor(() => expect(sendSignal).toBeDefined());
+    expect((await running).code).toBe(0);
+    expect(sendSignal).toBeUndefined();
   });
 });
 

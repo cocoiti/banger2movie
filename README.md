@@ -211,7 +211,7 @@ This section is for an AI agent (Claude Code) that has the skill. The full rules
 
 ### `--json` output
 
-With `--json`, stdout is exactly one JSON value plus a newline. Success is `{"ok": true, ...}` and failure is `{"ok": false, "error": {"code": "<id>", "message": "<text>"}}`; notices come as `"warnings": [...]`. Exit codes: 0 success, 1 failure while running, 2 usage error, 3 a human must confirm (`confirmation-required`). The success shapes are:
+With `--json`, stdout is exactly one JSON value plus a newline. Success is `{"ok": true, ...}` and failure is `{"ok": false, "error": {"code": "<id>", "message": "<text>"}}`; notices come as `"warnings": [...]`. Exit codes: 0 success, 1 failure while running, 2 usage error, 3 a human must confirm (`confirmation-required`). When `render` is stopped with Ctrl+C (SIGINT) or SIGTERM, it exits with 130 or 143 and prints nothing to stdout, not even with `--json`. The success shapes are:
 
 - `fetch`: `{"ok": true, "dir", "script", "slides", "source": {...}}`
 - `validate`: `{"ok": true, "errors": [], "missingNarration": []}`

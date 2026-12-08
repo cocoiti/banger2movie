@@ -31,6 +31,8 @@ export interface BuildVideoOptions {
   workDir: string;
   video: Script["video"];
   slides: readonly VideoSlide[];
+  /** 中止になったら、ffmpeg を止め、失敗したときと同じ後始末をして、中止の理由で失敗する。 */
+  signal?: AbortSignal | undefined;
 }
 
 /** 動画に入れるスライド（`skip` でない音声の順）と、それぞれの長さ。 */
@@ -103,11 +105,12 @@ const COMMON_ARGS = ["-hide_banner", "-nostdin", "-loglevel", "error", "-y"];
 
 /**
  * 動画を組み立てて作業フォルダの `video.mp4` に置き換える。
- * 失敗したときは一時ファイルを消し、前の `video.mp4` を変えない。途中の区間は一時フォルダに置き、終わったら消す。
+ * 失敗したとき・`signal` で中止になったときは一時ファイルを消し、前の `video.mp4` を変えない。途中の区間は一時フォルダに置き、終わったら消す。
  * @returns `video.mp4` の絶対パス
  */
 export async function buildVideo(options: BuildVideoOptions): Promise<string> {
-  const { ffmpeg, workDir, video, slides } = options;
+  const { ffmpeg, workDir, video, slides, signal } = options;
+  signal?.throwIfAborted();
   const output = join(workDir, VIDEO_FILE);
   const tmpOutput = join(workDir, VIDEO_TMP_FILE);
   const segments = await mkdtemp(join(tmpdir(), "banger2movie-video-"));
@@ -119,12 +122,14 @@ export async function buildVideo(options: BuildVideoOptions): Promise<string> {
     const names: string[] = [];
     for (const [index, slide] of slides.entries()) {
       const name = slideNumber(index + 1);
-      await runFfmpeg(ffmpeg, segmentArgs(slide, video, frames[index] as number, name), { cwd: segments });
+      await runFfmpeg(ffmpeg, segmentArgs(slide, video, frames[index] as number, name), { cwd: segments, signal });
       names.push(name);
     }
     await writeFile(join(segments, "video.txt"), names.map((name) => `file '${name}.mp4'\n`).join(""));
     await writeFile(join(segments, "audio.txt"), names.map((name) => `file '${name}.wav'\n`).join(""));
-    await runFfmpeg(ffmpeg, concatArgs(tmpOutput), { cwd: segments });
+    await runFfmpeg(ffmpeg, concatArgs(tmpOutput), { cwd: segments, signal });
+    // 置き換える直前に中止になっていたら、前の video.mp4 を変えない。
+    signal?.throwIfAborted();
     await rename(tmpOutput, output);
   } catch (error) {
     await rm(tmpOutput, { force: true });

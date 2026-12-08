@@ -35,6 +35,7 @@ async function exec(argv: string[], terminal: { input: string } | undefined = un
     },
     stdin,
     stdinIsTTY: terminal !== undefined,
+    onStopSignal: () => () => {},
     env: { HOME: home },
   };
   const code = await run(argv, io);

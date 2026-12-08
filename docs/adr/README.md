@@ -61,7 +61,7 @@ related: [docs/spec/video.md, src/render.ts]
 | ドメイン | 有効な ADR | 目次 |
 |---------|-----------|------|
 | cli | 1 | [index/cli.md](index/cli.md) |
-| cross | 3 | [index/cross.md](index/cross.md) |
+| cross | 4 | [index/cross.md](index/cross.md) |
 | fetch | 2 | [index/fetch.md](index/fetch.md) |
 | operations | 3 | [index/operations.md](index/operations.md) |
 | snapshot | 3 | [index/snapshot.md](index/snapshot.md) |

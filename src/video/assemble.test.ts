@@ -1,11 +1,11 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CliError } from "../errors.js";
 import { DEFAULTS, type Script, type Slide } from "../script.js";
 import { buildVideo, concatArgs, roundDuration, segmentArgs, slideFrames, videoSlides, type VideoSlide } from "./assemble.js";
-import { writeFakeFfmpeg, writesLastArg } from "./test-ffmpeg.js";
+import { isAlive, readPid, writeFakeFfmpeg, writesLastArg, writesPidAndWaits } from "./test-ffmpeg.js";
 
 let dir: string;
 let bin: string;
@@ -126,5 +126,52 @@ describe("buildVideo", () => {
     expect((error as CliError).code).toBe("ffmpeg-failed");
     expect(await readdir(dir)).toEqual(["video.mp4"]);
     expect(await readFile(join(dir, "video.mp4"), "utf8")).toBe("old");
+  });
+});
+
+describe("buildVideo（中止）", () => {
+  const reason = new Error("stopped");
+
+  test("区間を作っている間に中止になったら、ffmpeg を止め、区間の一時フォルダを消し、前の video.mp4 を変えない", async () => {
+    await writeFile(join(dir, "video.mp4"), "old");
+    const log = join(bin, "cwd.txt");
+    const pidFile = join(bin, "pid");
+    const ffmpeg = await writeFakeFfmpeg(bin, `pwd > '${log}'\n${writesPidAndWaits(pidFile)}`);
+    const stop = new AbortController();
+    const building = buildVideo({ ffmpeg, workDir: dir, video, slides: twoSlides, signal: stop.signal });
+    const pid = await vi.waitFor(() => readPid(pidFile));
+    stop.abort(reason);
+    await expect(building).rejects.toBe(reason);
+    expect(isAlive(pid)).toBe(false);
+    expect(await readdir(dir)).toEqual(["video.mp4"]);
+    expect(await readFile(join(dir, "video.mp4"), "utf8")).toBe("old");
+    const segments = (await readFile(log, "utf8")).trim();
+    expect(await readdir(segments).catch(() => "gone")).toBe("gone");
+  });
+
+  test("つないでいる間に中止になったら、書きかけの一時ファイルを消し、前の video.mp4 を変えない", async () => {
+    await writeFile(join(dir, "video.mp4"), "old");
+    const pidFile = join(bin, "pid");
+    // 区間（相対パスの出力）はすぐ終わり、つなぐとき（絶対パスの出力）だけ、書きかけを残して待ち続ける。
+    const waits = writesPidAndWaits(pidFile).replaceAll("\n", "; ");
+    const ffmpeg = await writeFakeFfmpeg(bin, `${writesLastArg("partial")}case "$last" in /*) ${waits};; esac\n`);
+    const stop = new AbortController();
+    const building = buildVideo({ ffmpeg, workDir: dir, video, slides: twoSlides, signal: stop.signal });
+    await vi.waitFor(() => readPid(pidFile));
+    expect((await readdir(dir)).sort()).toEqual([".video.tmp.mp4", "video.mp4"]);
+    stop.abort(reason);
+    await expect(building).rejects.toBe(reason);
+    expect(await readdir(dir)).toEqual(["video.mp4"]);
+    expect(await readFile(join(dir, "video.mp4"), "utf8")).toBe("old");
+  });
+
+  test("もう中止になっていたら、ffmpeg を起動せずに中止の理由で失敗する", async () => {
+    const log = join(bin, "cwd.txt");
+    const ffmpeg = await writeFakeFfmpeg(bin, `pwd >> '${log}'\n${writesLastArg("new")}`);
+    const stop = new AbortController();
+    stop.abort(reason);
+    await expect(buildVideo({ ffmpeg, workDir: dir, video, slides: twoSlides, signal: stop.signal })).rejects.toBe(reason);
+    expect(await readFile(log, "utf8").catch(() => "none")).toBe("none");
+    expect(await readdir(dir)).toEqual([]);
   });
 });

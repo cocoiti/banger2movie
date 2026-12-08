@@ -17,6 +17,7 @@ function fakeIo(input: string | undefined, stdinIsTTY: boolean) {
     },
     stdin,
     stdinIsTTY,
+    onStopSignal: () => () => {},
     env: {},
   };
   return { io, stderr: () => stderr };

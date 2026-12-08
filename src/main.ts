@@ -4,6 +4,7 @@ import type { Command, OptionValues } from "./commands/types.js";
 import { CliError, ExitCode, UsageError } from "./errors.js";
 import type { Io } from "./io.js";
 import { Output } from "./output.js";
+import { StopExitCode, type StopSignal } from "./stop.js";
 import { packageVersion } from "./version.js";
 
 const PROGRAM = "banger2movie";
@@ -12,6 +13,10 @@ const PROGRAM = "banger2movie";
 export async function run(argv: readonly string[], io: Io): Promise<number> {
   const out = new Output(io, wantsJson(argv));
   let command: Command | undefined;
+  const stop = new AbortController();
+  // 最初に受けたシグナル。後始末の間に重ねて受けたシグナルは数えない。
+  const stopped: { signal?: StopSignal } = {};
+  let unlisten: (() => void) | undefined;
   try {
     const split = splitCommand(argv);
     if (split.name === undefined) {
@@ -32,6 +37,13 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
       io.stdout(commandUsage(command));
       return ExitCode.ok;
     }
+    if (command.stopsOnSignal === true) {
+      unlisten = io.onStopSignal((signal) => {
+        if (stopped.signal !== undefined) return;
+        stopped.signal = signal;
+        stop.abort(new CliError("stopped", `${signal} で止められました`, ExitCode.failure));
+      });
+    }
     const data = await command.run({
       io,
       out,
@@ -39,11 +51,17 @@ export async function run(argv: readonly string[], io: Io): Promise<number> {
       positionals: parsed.positionals,
       json: out.json,
       yes: parsed.values.yes === true,
+      signal: stop.signal,
     });
+    // シグナルで止められたときは、成功も失敗も出さない（--json のときも標準出力は空）。
+    if (stopped.signal !== undefined) return StopExitCode[stopped.signal];
     out.success(data ?? {});
     return ExitCode.ok;
   } catch (error) {
+    if (stopped.signal !== undefined) return StopExitCode[stopped.signal];
     return reportError(error, io, out, command);
+  } finally {
+    unlisten?.();
   }
 }
 

@@ -1,10 +1,10 @@
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CliError } from "../errors.js";
 import { lastLines, resolveFfmpeg, runFfmpeg } from "./ffmpeg.js";
-import { writeFakeFfmpeg } from "./test-ffmpeg.js";
+import { isAlive, readPid, writeFakeFfmpeg, writesPidAndWaits } from "./test-ffmpeg.js";
 
 let dir: string;
 
@@ -101,6 +101,54 @@ describe("runFfmpeg", () => {
     const error = await rejection(runFfmpeg(join(dir, "none"), []));
     expect(error.code).toBe("ffmpeg-failed");
     expect(error.message).toContain(join(dir, "none"));
+  });
+});
+
+describe("runFfmpeg（中止）", () => {
+  const reason = new Error("stopped");
+
+  test("動いている間に中止になったら、ffmpeg のプロセスを止めてから中止の理由で失敗する", async () => {
+    const pidFile = join(dir, "pid");
+    const ffmpeg = await writeFakeFfmpeg(dir, writesPidAndWaits(pidFile));
+    const stop = new AbortController();
+    const running = runFfmpeg(ffmpeg, [], { signal: stop.signal });
+    const pid = await vi.waitFor(() => readPid(pidFile));
+    expect(isAlive(pid)).toBe(true);
+    stop.abort(reason);
+    await expect(running).rejects.toBe(reason);
+    expect(isAlive(pid)).toBe(false);
+  });
+
+  test("SIGTERM を無視し、標準エラーを持ったままの子を残す ffmpeg も、待ち続けずに止める", async () => {
+    const pidFile = join(dir, "pid");
+    const childPidFile = join(dir, "child-pid");
+    const ffmpeg = await writeFakeFfmpeg(dir, `trap '' TERM\nsleep 60 &\necho $! > '${childPidFile}'\necho $$ > '${pidFile}'\nwait\n`);
+    const stop = new AbortController();
+    const running = runFfmpeg(ffmpeg, [], { signal: stop.signal });
+    const pid = await vi.waitFor(() => readPid(pidFile));
+    const childPid = await readPid(childPidFile);
+    try {
+      stop.abort(reason);
+      await expect(running).rejects.toBe(reason);
+      expect(isAlive(pid)).toBe(false);
+    } finally {
+      process.kill(childPid, "SIGKILL");
+    }
+  });
+
+  test("もう中止になっていたら、ffmpeg を起動せずに中止の理由で失敗する", async () => {
+    const ffmpeg = await writeFakeFfmpeg(dir, "touch started\n");
+    const stop = new AbortController();
+    stop.abort(reason);
+    await expect(runFfmpeg(ffmpeg, [], { cwd: dir, signal: stop.signal })).rejects.toBe(reason);
+    expect(await readFile(join(dir, "started"), "utf8").catch(() => "none")).toBe("none");
+  });
+
+  test("中止にならなければ、signal を渡しても成功と失敗は変わらない", async () => {
+    const stop = new AbortController();
+    await runFfmpeg(await writeFakeFfmpeg(dir, "exit 0\n", "ok"), [], { signal: stop.signal });
+    const error = await rejection(runFfmpeg(await writeFakeFfmpeg(dir, "exit 1\n", "ng"), [], { signal: stop.signal }));
+    expect(error.code).toBe("ffmpeg-failed");
   });
 });
 

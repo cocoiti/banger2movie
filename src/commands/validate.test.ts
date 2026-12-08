@@ -31,6 +31,7 @@ async function exec(...argv: string[]) {
     },
     stdin: new PassThrough(),
     stdinIsTTY: false,
+    onStopSignal: () => () => {},
     env: { HOME: dir, XDG_CONFIG_HOME: join(dir, "xdg") },
   };
   const code = await run(argv, io);

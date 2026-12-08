@@ -55,6 +55,7 @@ async function exec(argv: string[], env: Record<string, string> = {}, terminal?:
     },
     stdin,
     stdinIsTTY: terminal !== undefined,
+    onStopSignal: () => () => {},
     env: { HOME: dir, XDG_CONFIG_HOME: join(dir, "xdg"), BANGER2MOVIE_BANGER_ORIGIN: origin, ...env },
   };
   const code = await run(argv, io);
