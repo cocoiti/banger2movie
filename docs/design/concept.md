@@ -12,7 +12,7 @@
 - **台本はエージェントか人が書く**: 資料の文章は少ないので、資料のテキスト（談話のメモ・文字起こしがあればそれも）をもとに、
   スライドごとの読み上げの台本を書く（当初の「CLI が LLM で作文する」は、下の「台本はエージェントが書く」で置き換えた）。
 - **中間ファイル**: 台本は YAML などの中間ファイルに出し、そこから音声と動画を作る。人が YAML を直してから作り直せる。
-- **読み上げ（TTS）**: まずはずんだもん（VOICEVOX）。今後ほかの TTS も使えるよう、エンジンを差し替えられる形にする（2026-12-03 に Gemini TTS を選択肢として足した。下の「人間の決定（2026-12-03）」）。
+- **読み上げ（TTS）**: まずはずんだもん（VOICEVOX）。今後ほかの TTS も使えるよう、エンジンを差し替えられる形にする（2026-12-03 に Gemini TTS を、2026-12-08 に Irodori-TTS を選択肢として足した。下の「人間の決定（2026-12-03）」「人間の決定（2026-12-08）」）。
 - **形**: CLI。banger.page の CLI の `banger skill install` と同じく、`banger2movie skill install` で AI エージェント（Claude Code など）に
   スキルを入れられるようにし、エージェントから使えるようにする。
 - **リポジトリ**: 最初から public（GitHub がホストする runner で CI。秘密は入れない）。
@@ -30,6 +30,11 @@
   まず非公開（`Private`）か限定公開（`Unlisted`）で確かめてから公開（`Public`）にする。手順は README に書く
   （当初の「YouTube Data API v3 で上げる」を置き換えた。docs/adr/2026-12-03-no-upload-command.md）。
 
+## 人間の決定（2026-12-08）
+
+- **読み上げに Irodori-TTS を選べる**: VOICEVOX・Gemini TTS に加えて（置き換えずに）、手元で動かす Irodori-TTS のサーバを
+  `voice.engine: irodori` で選べる 3 つ目のエンジンにする。既定は VOICEVOX のまま。
+
 ## 初めに決めておくこと（ベストプラクティスで決め、人には聞かない）
 
 - 言語と配布: Node.js（TypeScript）の CLI。banger.page の CLI（npm の `@bangerpage/cli`）と同じく npm で配る。
@@ -46,10 +51,10 @@
   台本を自分で書く。コマンドの出力は、エージェントが読みやすいよう `--json` を持つ。
 - 台本の書き方: エージェントが書く。台本の長さ・口調（ずんだもんの「〜のだ」口調など話者に合わせる）・言語と、資料に書かれていない
   事実を足さないことは、スキル（`SKILL.md`）の手順でエージェントに伝える。CLI は台本を書くために LLM の API を呼ばず、そのための API のキーも読まない。
-- TTS: 既定は VOICEVOX（手元で動く VOICEVOX エンジンの HTTP API）の ずんだもん。Gemini TTS（Gemini API、`GEMINI_API_KEY`）も選べる。
+- TTS: 既定は VOICEVOX（手元で動く VOICEVOX エンジンの HTTP API）の ずんだもん。Gemini TTS（Gemini API、`GEMINI_API_KEY`）と、手元で動かす Irodori-TTS のサーバも選べる。
   エンジンは差し替えられる形（共通のインターフェース: 台本と話者 → 音声ファイルと長さ）。クレジットはエンジンごとに動画の説明欄へ
   自動で入れる。VOICEVOX はその利用規約と話者の規約に従い「VOICEVOX:ずんだもん」、Gemini は合成した音声であることを示す
-  「読み上げ: Google Gemini TTS」。
+  「読み上げ: Google Gemini TTS」、Irodori-TTS も同じく「読み上げ: Irodori-TTS」。
 - YouTube への公開: 人が YouTube Studio で上げる（上の「人間の決定（2026-12-03）」）。CLI は YouTube の API を呼ばず、
   認証情報も扱わない。説明欄の文章は `render` が `description.txt` に書く。
 - 他人の資料かもしれないときの注意: 資料の作者（URL のユーザー名）と、使う人が設定した自分の banger.page のユーザー名が違えば、

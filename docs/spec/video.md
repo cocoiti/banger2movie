@@ -35,7 +35,7 @@
 1. `<target>` の解決（[cli.md](cli.md) の「対象の指定」）
 2. `script.yaml` の検証（`invalid-script`）と未記入（`narration-missing`）（[tts.md](tts.md) の「前提の確認」）
 3. ffmpeg があるか（`ffmpeg-not-found`）
-4. 合成が要るスライドがあれば、エンジンの前提（[tts.md](tts.md) の「前提の確認」）。`voicevox` はエンジンにつながるか（`tts-unavailable`）と話者（`speaker-not-found`）、`gemini` は API キー（`gemini-api-key-missing`）と声の名前（`speaker-not-found`）をこの順に、どちらも API に要求する前に確かめる。すべてのスライドの音声がキャッシュにあれば、エンジンにはつながず、API キーも確かめない
+4. 合成が要るスライドがあれば、エンジンの前提（[tts.md](tts.md) の「前提の確認」）。`voicevox` はエンジンにつながるか（`tts-unavailable`）と話者（`speaker-not-found`）、`gemini` は API キー（`gemini-api-key-missing`）と声の名前（`speaker-not-found`）をこの順に、どちらも API に要求する前に確かめる。`irodori` はサーバにつながるか（`GET /health`。つながらなければ `tts-unavailable`、4xx・5xx なら `tts-failed`）を確かめる。すべてのスライドの音声がキャッシュにあれば、エンジンにはつながず、API キーも確かめない
 
 ### 説明欄の文章
 
@@ -54,6 +54,7 @@
 - エンジンのクレジットの文言は [tts.md](tts.md) のもので、エンジンごとに違う。必ず入れる。
   - `voicevox`: `VOICEVOX:<話者の名前>`（例 `VOICEVOX:ずんだもん`）。VOICEVOX と話者の利用規約に従うため。
   - `gemini`: `読み上げ: Google Gemini TTS`。合成した音声であることを見る人に示すため。VOICEVOX のクレジットは入れない。
+  - `irodori`: `読み上げ: Irodori-TTS`。合成した音声であることを見る人に示すため。VOICEVOX と Gemini のクレジットは入れない。
 
 ### 結果
 
@@ -94,3 +95,5 @@ YouTube へは人がブラウザの YouTube Studio で上げる。`banger2movie`
 - **VIDEO-021**: `voice.engine: gemini` で `GEMINI_API_KEY` がなく `FFMPEG_PATH` が存在しないパスのとき、`--json` 付きの `render` の `error.code` が `ffmpeg-not-found` になる。誤りのある `script.yaml` で `GEMINI_API_KEY` がないとき `invalid-script` になる。`GEMINI_API_KEY` がなく `voice.speaker` も使えない声の名前のとき `gemini-api-key-missing` になる。どれも模した Gemini への要求が0回になる
 - **VIDEO-022**: `--json` を付けずに `render` して成功したとき、標準エラーに `video.mp4` の絶対パスと `動画を確かめてから YouTube Studio で上げてください` が出て、`upload` の文字列を含まない
 - **VIDEO-023**: リポジトリの `README.md` に、`YouTube Studio`、`video.mp4` を確かめること、`description.txt` を説明欄に貼ること、`Private`・`Unlisted`・`Public` の3つの語と、まず `Private` か `Unlisted` で確かめてから `Public` にすることが書かれ、`Google Cloud`・`OAuth`・`youtube-client.json`・`quota` と `upload`（大文字と小文字を区別しない）の文字列がない
+- **VIDEO-024**: `voice.engine: irodori` の `script.yaml` を模した Irodori で `render` したとき、`description.txt` の全文が「説明欄の文章」の形でクレジットの行が `読み上げ: Irodori-TTS` のものと一致し、`VOICEVOX`・`Gemini` を含まず、末尾が改行1つで終わる。`source.url` が `local:/tmp/decks/talk` のときは、`元の資料:`・`local:` を含まない
+- **VIDEO-025**: `voice.engine: irodori` で `FFMPEG_PATH` が存在しないパスのとき、`--json` 付きの `render` の `error.code` が `ffmpeg-not-found` になる。誤りのある `script.yaml` のとき `invalid-script` になる。どちらも模した Irodori への要求（`/health` を含む）が0回になる

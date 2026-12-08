@@ -2,16 +2,17 @@
 
 ## 概要
 
-`render`（[video.md](video.md)）は、まずスライドごとの台本を読み上げの音声にする。既定のエンジンは、使う人の手元で動く VOICEVOX エンジンの HTTP API で、既定の話者はずんだもん。`voice.engine` で、Google の Gemini API の音声生成（Gemini TTS）も選べる。どちらのエンジンも共通の形で呼ぶ。台本を直したスライドだけ音声を作り直す。
+`render`（[video.md](video.md)）は、まずスライドごとの台本を読み上げの音声にする。既定のエンジンは、使う人の手元で動く VOICEVOX エンジンの HTTP API で、既定の話者はずんだもん。`voice.engine` で、Google の Gemini API の音声生成（Gemini TTS）と、使う人の手元で動く Irodori-TTS のサーバも選べる。どのエンジンも共通の形で呼ぶ。台本を直したスライドだけ音声を作り直す。
 
 ## 用語
 
-- **エンジン**: 読み上げの実装。共通の形は「台本と声の設定（`voice`）→ 音声ファイルと長さ（秒）」「声の設定 → クレジットの文言」「話者とスタイル（Gemini では声の名前）の一覧」の3つ。エンジンの名前（`voice.engine`）から実装を選ぶ。使えるエンジンの名前は `voicevox` と `gemini`。`voice.engine` を省くと `voicevox`。
+- **エンジン**: 読み上げの実装。共通の形は「台本と声の設定（`voice`）→ 音声ファイルと長さ（秒）」「声の設定 → クレジットの文言」「話者とスタイル（Gemini では声の名前）の一覧」の3つ。エンジンの名前（`voice.engine`）から実装を選ぶ。使えるエンジンの名前は `voicevox`・`gemini`・`irodori`。`voice.engine` を省くと `voicevox`。`irodori` には話者とスタイルの一覧がない（一覧は空で、`speaker-not-found` は起きない）。
 - **スライドの番号**: `script.yaml` の `slides` の順に1から振る番号。`skip: true` のスライドも数える。ファイル名では3桁にする（例 `001`）。
 - **音声のファイル**: 作業フォルダの `audio/<3桁の番号>.wav` と、作ったときの情報 `audio/<3桁の番号>.json`。`.json` は `{"key": "<キー>", "duration": <秒>}` で、`duration` は小数3桁までの秒。
 - **キー**: 次の値（どれも既定値と設定を埋めたあとの値）を、この順の配列にして JSON の文字列にしたものの SHA-256 の16進。同じキーなら同じ音声とみなす。配列の先頭がエンジンの名前なので、エンジンが違えばキーはぶつからない。
   - `voicevox`: エンジン・話者・スタイル・速さ・台本
   - `gemini`: エンジン・モデル・声の名前・指示（`voice.instruction`）・速さ・台本。話し方（「Gemini」の「話し方（style）」）が空でないときだけ、台本の直前に送る形の版 `speech-metadata-v1` を足す（エンジン・モデル・声の名前・指示・速さ・`speech-metadata-v1`・台本）。話し方が空（指示なしで速さが `1.0`）のときは版を足さない
+  - `irodori`: エンジン・モデル・声の説明・話し方（話し方なしのときは `""`）・参照音声の欄（常に `""`）・速さ・台本
 - **Gemini の API キー**: 環境変数 `GEMINI_API_KEY` の値（前後の空白を除いたもの）。
 
 ## 振る舞い
@@ -139,6 +140,78 @@
   - 無料枠は 1 日 1 モデル 10 回（`10 requests per day`。2026-12-08 時点で、変わりうる）で、1 枚 1 回なので 10 枚の資料なら 1 日 1 本が目安であること。日の上限（`daily limit`）では止まり、次の日に続きから作れること。
 - スキル（`SKILL.md`）に書くことは [skill.md](skill.md) の「スキルの中身」。
 
+### Irodori-TTS
+
+`voice.engine` が `irodori` のとき、使う人が手元で動かす Irodori-TTS のサーバで台本を読み上げる。声は、名前の一覧から選ぶのでなく、声の説明（文）と話し方（文）で決める。話者とスタイルの一覧がないので、`speaker-not-found` は起きない。
+
+#### 置き場所と URL
+
+- エンジンは、公式の Aratako/Irodori-TTS-Server（OpenAI 互換の HTTP サーバ）で、使う人が手元で立てる別のプロセス。CLI はサーバを起動も停止もしない。起動の例は `uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088`。
+- サーバの URL は、環境変数 `IRODORI_URL` が空でなければその値、なければ設定の `irodoriUrl`（[cli.md](cli.md) の「設定」）、どちらもなければ `http://127.0.0.1:8088`。末尾の `/` は除いて使う。
+- API キーは扱わない。サーバはキーなしで立てる前提で、環境変数 `IRODORI_API_KEY` は読まず、設定にキーのためのキーもない。要求に `Authorization` のヘッダーは付けない。
+
+#### 声の説明と話し方
+
+- 声の説明は `voice.voiceCaption`。省くと `落ち着いた、聞き取りやすい女性の声`。書かれたままの文字列で送る（前後の空白も除かない）。空文字・空白だけは `validate` の誤り（[script.md](script.md) の「検証（validate）」）。
+- 話し方は `voice.styleCaption`。省くと `穏やかに、はっきりと話す`。書かれたままの文字列で送る。空文字・空白だけは「話し方なし」。
+- 速さは `voice.speed` の数を、そのままサーバの `speed` に渡す。CLI は音声の時間を伸び縮みさせず、効き方はサーバに任せる。
+- 声の説明と話し方は台本と別の項目で送るので、読み上げられない。
+
+#### モデル
+
+- サーバに渡すモデルの名前は、`script.yaml` の `voice.model`、なければ `irodori-tts`。設定の `geminiModel` は使わない（モデルのための設定のキーはない）。
+- モデルの実体（チェックポイント）はサーバの起動のしかたで決まり、CLI からは見えない。サーバのチェックポイントを変えたときは、使う人が作業フォルダの `audio/` を消すか、`voice.model` の名前を変えて、音声を作り直す。
+
+#### 呼び方
+
+- 合成が要るスライドを、`script.yaml` の順に1枚ずつ（並列にせず）、`POST <URL>/v1/audio/speech` で合成する。ヘッダーは `Content-Type: application/json`。本文は次の形の JSON。
+
+  ```json
+  {
+    "model": "<モデル>",
+    "input": "<台本>",
+    "voice": "none",
+    "response_format": "wav",
+    "speed": <voice.speed>,
+    "irodori": {"voice_caption": "<声の説明>", "style_caption": "<話し方>"}
+  }
+  ```
+
+- `input` には台本だけを、書かれたままの文字列で入れる。声の説明・話し方・速さの句は足さない。
+- 話し方なしのときは `irodori.style_caption` を入れない。
+- `voice` は常に `"none"`（参照音声なし）で送る。省くとサーバの既定の声の設定に左右されるため。
+- `stream_format` と、`irodori` のそのほかの項目（`seed`・`num_steps` など）は送らない。
+- 要求ごとのタイムアウトは、合成が 600 秒（初回のモデルの読み込みと、サーバの側の待ちを含むため）、`/health` が 30 秒。
+
+#### 音声の読み取り
+
+- 受け取ったバイト列の先頭 4 バイトが `RIFF` のときは、加工せずにそのまま `audio/<番号>.wav` にする。
+- 長さは「音声のキャッシュ」と同じく WAV のヘッダーから求める（サンプリング周波数とビット深度によらない）。
+- 受け取ったバイト列が 0 バイト、先頭が `RIFF` でない、WAV として読めないときは、再試行せずに終了コード 1、`error.code` が `tts-failed` で終わる。`error.message` は `Irodori-TTS から WAV が返りませんでした（スライド <番号>）`。
+
+#### 誤りと再試行
+
+- 接続を拒まれた、名前を解決できない、タイムアウトしたときは、`/health` でも合成の要求でも、再試行せずに終了コード 1、`error.code` が `tts-unavailable` で終わる。`error.message`（`--json` でないときは標準エラー）は `Irodori-TTS のサーバが起動していません。サーバを起動してから、もう一度実行してください（接続先: <URL>）。起動の例: uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088`。
+- `/health` が 4xx・5xx を返したときは、合成を1回も頼まずに終了コード 1、`error.code` が `tts-failed` で終わり、`error.message` に状態コードを入れる。
+- 合成の要求が 503 を返したとき（サーバがモデルを読み込み中か、合成の順番を待つ時間を過ぎた）だけ再試行する。再試行は最大 3 回（最初と合わせて最大 4 回の要求）。
+  - 待ちは、再試行の 1・2・3 回目でそれぞれ 5・10・20 秒。`Retry-After` は読まない。
+  - 再試行の前に、標準エラーに `Irodori-TTS のサーバがモデルを読み込み中か混み合っています。<秒>秒待って再試行します（<回数>/3）` を1回ごとに1行出す（`--json` のときも出す。標準出力は JSON 1つだけのまま）。
+  - 環境変数 `BANGER2MOVIE_IRODORI_RETRY_WAIT_MS`（正の整数。既定 1000。正の整数でない値は既定として扱う）を「1 秒に当たるミリ秒」とし、実際に待つ時間に掛ける。標準エラーに出す秒数は、掛ける前の秒。
+  - 再試行を使い切ったときは、終了コード 1、`error.code` が `tts-failed` で終わり、`error.message` に `503` を入れる。
+- 合成の要求へのそのほかの 4xx・5xx は、再試行せずに終了コード 1、`error.code` が `tts-failed` で終わる。
+  - 401・403: `error.message` は `Irodori-TTS のサーバが認証を求めています（HTTP <状態コード>）。IRODORI_API_KEY を設定せずにサーバを起動してください`。
+  - そのほか: `error.message` に状態コードを入れる。応答が JSON で、最上位の `detail` か `error.message` が文字列のときは、その先頭 200 文字（コードポイントで数える）も入れる。文字列でないとき（例 `detail` が配列）は状態コードだけにする。
+- 途中で失敗したときの音声のファイルの扱いは「音声のキャッシュ」のとおり。
+
+#### 透かし
+
+- Irodori-TTS は、サーバで SilentCipher が使えるとき、出力に合成した音声であることを示す透かしを入れる。サーバが SilentCipher のモデルを読めないときは透かしが入らず、サーバが警告を出す。
+- CLI は透かしがあるかを確かめない。受け取った WAV は加工せずに `audio/` に置く（動画にするときの ffmpeg の再エンコードは別。[video.md](video.md)）。
+
+#### クレジット
+
+- クレジットの文言は `読み上げ: Irodori-TTS`（モデルの名前と声の説明は入れない）。
+
 ### 音声のキャッシュ
 
 - `skip` が `false` のスライドごとにキーを作り、`audio/<番号>.json` の `key` が同じで `audio/<番号>.wav` があれば、エンジンを呼ばずにそれを使う。
@@ -146,9 +219,10 @@
 - `skip` が `true` のスライドは音声を作らず、`audio/` にその番号のファイルを作らない。
 - 音声の長さは、作った WAV のヘッダー（`fmt` のバイトレートと `data` の大きさ）から求める。
 - 書き込みは、`.wav` を一時ファイルに書いてから置き換え、そのあとで `.json` を書く。`.json` があれば、対になる `.wav` は書き終わっている。途中で失敗したときは、書きかけのファイルを `audio/` に残さず、作り直せなかったスライドの `.json` は前のまま（または無いまま）にする。次の `render` はそのスライドを作り直す。
-- キーはエンジンごとの並びなので、`voice.engine` を切り替えるとすべてのスライドを作り直す。Gemini では、モデル（設定の `geminiModel` の変更を含む）・声・指示・速さ・台本のどれかが変わったスライドを作り直す。
+- キーはエンジンごとの並びなので、`voice.engine` を切り替えるとすべてのスライドを作り直す。Gemini では、モデル（設定の `geminiModel` の変更を含む）・声・指示・速さ・台本のどれかが変わったスライドを作り直す。Irodori では、モデルの名前（`voice.model`）・声の説明・話し方・速さ・台本のどれかが変わったスライドを作り直す。設定の `geminiModel` を変えても、Irodori の音声は作り直さない。
+- Irodori のキーの声の説明と話し方は、既定を埋めたあとの値（`voice.voiceCaption`・`voice.styleCaption` を省いたときは既定の文）。
 - Gemini のキーには、話し方が空でないときだけ送る形の版が入る（「用語」の「キー」）。そのため、版のない並び（エンジン・モデル・声の名前・指示・速さ・台本）のキーで作ってある音声のうち、指示か速さ（`1.0` 以外）を使ったものは、キーが合わずに作り直す（指示や速さの句を台本の前に足して送っていたころの音声で、指示が読み上げられているため）。指示なしで速さが `1.0` の音声は、並びが同じなので作り直さない。
-- 合成が要るスライドが1つもない（すべてキャッシュにある）ときは、エンジンにつながない（VOICEVOX の話者の一覧も取りに行かず、Gemini の API キーも確かめない）。VOICEVOX が止まっていても、`GEMINI_API_KEY` がなく Gemini につながらなくても、台本と声の設定を変えていなければ `render` できる。
+- 合成が要るスライドが1つもない（すべてキャッシュにある）ときは、エンジンにつながない（VOICEVOX の話者の一覧も取りに行かず、Gemini の API キーも確かめず、Irodori の `/health` にも要求しない）。VOICEVOX が止まっていても、`GEMINI_API_KEY` がなく Gemini につながらなくても、Irodori-TTS のサーバが止まっていても、台本と声の設定を変えていなければ `render` できる。
 
 ### 前提の確認
 
@@ -161,6 +235,7 @@
 
 - `voicevox`: エンジンにつながるか（`tts-unavailable`）と話者（`speaker-not-found`）。
 - `gemini`: API キー（`gemini-api-key-missing`）、続けて声の名前（`speaker-not-found`）。どちらも API に要求する前に確かめる。`validate` は API キーを確かめない。
+- `irodori`: サーバにつながるか。1回の `render` で1回だけ `GET <URL>/health` を送り、本文は読まずに、2xx ならよいとする。つながらなければ `tts-unavailable`、4xx・5xx なら `tts-failed`（「Irodori-TTS」の「誤りと再試行」）。`validate` はサーバにつながず、`IRODORI_URL` も読まない。
 
 ## 受け入れ条件
 
@@ -208,3 +283,11 @@
 - **TTS-050**: リポジトリの `README.md` に、`voice.instruction`、`not read aloud`、例 `落ち着いた、聞き取りやすい声で`、`re-synthesized`、`rate limit`、`wait` の文字列がある（指示が読み上げられないこと、指示か速さを使って作った音声が次の `render` で作り直されること、1 分あたりの要求数の上限では待って続けることの説明として）
 - **TTS-051**: 3枚の台本で、模した Gemini が1・2回目に成功、3回目から 429 と `google.rpc.QuotaFailure`（`violations[0]` の `quotaId` が `GenerateRequestsPerDayPerProjectPerModel-FreeTier`、`quotaValue` が `10`）と `RetryInfo` の `retryDelay: 19074s` を返すとき、`--json` 付きの `render` は要求が3回で止まり、終了コード 1、`error.code` が `tts-quota-exceeded`、標準エラーに `待って続けます` の行が出ず、`error.message` が `今日の Gemini の無料枠（1 日 10 回）を使い切りました。` で始まり、続く `YYYY-MM-DD HH:MM` が実行の前後の時刻に 19074 秒を足した手元の時刻の範囲（分に切り上げ）に入り、`続きから作れます` と `HTTP 429` を含む。`audio/` に `001`・`002` の `.wav` と `.json` が残り、模した Gemini を成功に戻してもう一度 `render` すると要求が1回だけ増えて終了コード 0 になる。同じ `quotaId` で `quotaValue` がなく `retryDelay: 5s` のときは、要求1回で止まり、`error.message` が `今日の Gemini の無料枠を使い切りました。` で始まる。同じ `quotaId` で `RetryInfo` も `Retry-After` もないときは、`error.message` が `明日（太平洋時間の 0 時） 以降にもう一度実行してください` を含む
 - **TTS-052**: リポジトリの `README.md` の Gemini の読み上げの説明に、`10 requests per day`、`2026-12-08`、`daily limit` の文字列がある（無料枠の目安と、日の上限では止まり次の日に続きから作れることの説明として）
+- **TTS-053**: 模した Irodori（`IRODORI_URL` で指す）で、`voice: {engine: irodori}` だけを持つ2枚の `script.yaml` を `render` したとき、`audio/001.wav`・`audio/002.wav` と、`key` と `duration` を持つ `.json` ができ、模した Irodori に `POST /v1/audio/speech` が2回届く。本文は、`input` が各スライドの台本とちょうど等しく、`model` が `irodori-tts`、`voice` が `none`、`response_format` が `wav`、`speed` が `1`、`irodori.voice_caption` が `落ち着いた、聞き取りやすい女性の声`、`irodori.style_caption` が `穏やかに、はっきりと話す` で、`stream_format` がない。どの要求にも `Authorization` のヘッダーがない
+- **TTS-054**: `voice.engine: irodori` で `voice.voiceCaption: 低めの男性の声`・`voice.styleCaption: 明るく`・`voice.speed: 1.2`・`voice.model: m-script` のとき、模した Irodori に届く本文の `irodori.voice_caption` が `低めの男性の声`、`irodori.style_caption` が `明るく`、`speed` が `1.2`、`model` が `m-script` になる。`voice.styleCaption` が空文字のときと空白だけのときは、本文に `irodori.style_caption` がない。`config set geminiModel m-config` のあとでも、`voice.model` を省けば本文の `model` は `irodori-tts` になる
+- **TTS-055**: `voice.engine: irodori` で `IRODORI_URL` がつながらない先のとき、`--json` あり・なしのどちらでも、終了コード 1、`error.code` が `tts-unavailable` になり、`error.message`（`--json` なしは標準エラー）に接続先の URL と `uv run --no-sync python -m irodori_openai_tts` が入り、`audio/` に音声ができない。模した Irodori が `GET /health` に 500 を返すときは、合成の要求が0回で、終了コード 1、`error.code` が `tts-failed` になり、`error.message` に `500` が入る。成功した2枚の `render` では、模した Irodori への `GET /health` が1回だけになる
+- **TTS-056**: `voice.engine: irodori` で、`IRODORI_URL` が空で、設定の `irodoriUrl` が模した Irodori の URL のとき、`render` の要求がその模した Irodori に届く。`IRODORI_URL` も別の模した Irodori を指すときは、`IRODORI_URL` の側にだけ届く
+- **TTS-057**: `voice.engine: irodori` の2枚の作業フォルダを一度 `render` すると、`audio/*.json` の `key` が `["irodori", "irodori-tts", <声の説明>, <話し方>, "", <速さ>, <台本>]` の JSON の文字列の SHA-256 と等しい。何も変えずにもう一度 `render` すると、模した Irodori への要求（`/health` を含む）が0回になり、`IRODORI_URL` をつながらない先にしても終了コード 0 で動画ができる。2枚目の台本だけを直すと合成の要求が1回、`voice.voiceCaption`・`voice.styleCaption`・`voice.speed`・`voice.model` をそれぞれ1つずつ変えると合成の要求がそのたびに2回、設定の `geminiModel` を変えると0回になる。`script.yaml` の `voice.engine` だけを `voicevox` から `irodori` に書き換えて `render` すると模した Irodori に合成の要求が2回、`irodori` から `voicevox` に戻して `render` すると模した VOICEVOX に合成の要求が2回届く
+- **TTS-058**: `voice.engine: irodori`・`BANGER2MOVIE_IRODORI_RETRY_WAIT_MS=1` で、模した Irodori が合成の要求に 503 を2回返してから成功するとき、`--json` 付きの `render` が終了コード 0 になり、合成の要求が3回で、標準エラーに `5秒待って再試行します（1/3）` を含む行と `10秒待って再試行します（2/3）` を含む行が出て、標準出力は JSON 1つだけになる。503 を返し続けるときは、合成の要求が4回で、終了コード 1、`error.code` が `tts-failed` になり、`error.message` に `503` が入る。400 と本文 `{"detail": "bad"}` を返すときは、合成の要求が1回で `tts-failed`、`error.message` に `400` と `bad` が入る。422 と `detail` が配列の本文を返すときは、合成の要求が1回で `tts-failed`、`error.message` に `422` が入る。401 を返すときは、合成の要求が1回で `tts-failed`、`error.message` に `認証を求めています` が入る。1枚目に成功、2枚目に 500 を返すときは、終了コード 1 で、`audio/` に `001` の `.wav` と `.json` だけが残る
+- **TTS-059**: `voice.engine: irodori` で、模した Irodori が 24000 Hz・モノラル・16 bit で 1.5 秒の WAV を返すとき、`audio/001.wav` のバイト列が返した WAV と同じで、`audio/001.json` の `duration` が `1.5` になる。模した Irodori が `RIFF` で始まらない中身を返すとき、また 0 バイトを返すとき、それぞれ `--json` 付きの `render` で合成の要求が1回、終了コード 1、`error.code` が `tts-failed` になり、`error.message` が `Irodori-TTS から WAV が返りませんでした（スライド 1）` になる
+- **TTS-060**: `voice.engine` を省いた `script.yaml` を、模した VOICEVOX・模した Gemini・模した Irodori のすべてを向けて `render` したとき、模した Gemini と模した Irodori への要求が0回で、模した VOICEVOX に合成の要求が届く

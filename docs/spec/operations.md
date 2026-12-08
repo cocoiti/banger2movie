@@ -2,7 +2,7 @@
 
 ## 概要
 
-`banger2movie` は TypeScript で書き、npm のパッケージ `banger2movie`（コマンド名 `banger2movie`）として配る。リポジトリは public で、CI は GitHub がホストする runner（`ubuntu-latest`）で動かす。テストは外のサービス（banger.page、VOICEVOX、Gemini API）につながず、手元で模したサーバーを使う。リポジトリと CI には秘密を置かない。
+`banger2movie` は TypeScript で書き、npm のパッケージ `banger2movie`（コマンド名 `banger2movie`）として配る。リポジトリは public で、CI は GitHub がホストする runner（`ubuntu-latest`）で動かす。テストは外のサービス（banger.page、VOICEVOX、Gemini API、Irodori-TTS のサーバ）につながず、手元で模したサーバーを使う。リポジトリと CI には秘密を置かない。
 
 ## 用語
 
@@ -21,6 +21,8 @@
 | `VOICEVOX_URL` | VOICEVOX エンジン | [tts.md](tts.md) |
 | `BANGER2MOVIE_GEMINI_API_URL` | Gemini API の origin | [tts.md](tts.md) |
 | `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS` | Gemini の再試行の待ちの「1 秒に当たるミリ秒」（テストで待ちを短くするため） | [tts.md](tts.md) |
+| `IRODORI_URL` | Irodori-TTS のサーバ | [tts.md](tts.md) |
+| `BANGER2MOVIE_IRODORI_RETRY_WAIT_MS` | Irodori-TTS の再試行の待ちの「1 秒に当たるミリ秒」（テストで待ちを短くするため） | [tts.md](tts.md) |
 | `FFMPEG_PATH` | 動画の組み立てに使う ffmpeg（テストでは失敗するスクリプトに向ける） | [video.md](video.md) |
 
 テスト用の資料のページは、banger.page のページと同じく、資料本体を別の origin の `iframe#deck` で読み込む形にする。
@@ -35,6 +37,7 @@
 - `@types/node` は最低版のメジャー（22 系）に合わせ、最低版にない API を型の上で使えないようにする。`.github/dependabot.yml` の npm の設定で、`@types/node` のメジャーの更新を無視する（`ignore` に `version-update:semver-major`）。最低版を上げるときに、`engines` と一緒に人が上げる。
 - ワークフローは `secrets` を参照しない。テストは API のキーなしで通る。
 - 受け入れテストは実際の Gemini API に接続しない。Gemini を使うテストは `BANGER2MOVIE_GEMINI_API_URL` を模したサーバー（または接続できない先）に向け、子プロセスには本物の `GEMINI_API_KEY` を渡さず、テストが決めたダミーの値（例 `test-dummy-key`）だけを渡す。
+- 受け入れテストは実際の Irodori-TTS のサーバに接続せず、モデルも落とさない。Irodori-TTS を使うテストは `IRODORI_URL` を模したサーバー（または接続できない先）に向ける。
 
 ### 受け入れ条件と受け入れテストの対応
 
