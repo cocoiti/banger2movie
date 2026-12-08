@@ -23,7 +23,16 @@
   1. 環境変数 `CHROME_PATH` が空でなければ、そのパスだけを使う。実行できるファイルでなければ、ほかを探さずに `browser-not-found` で終わる。
   2. `PATH` の中の `google-chrome`・`google-chrome-stable`・`chromium`・`chromium-browser`（この順）。
   3. macOS の `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`。
-- Chrome も Chromium も見つからないときは、標準エラーに入れ方（`macOS: Google Chrome を入れてください`・`Ubuntu: sudo apt install chromium-browser`・`CHROME_PATH で場所を指定できます`）を出して終了コード 1、`error.code` が `browser-not-found` で終わる。
+- Chrome も Chromium も見つからないときは、標準エラーに入れ方を出して終了コード 1、`error.code` が `browser-not-found` で終わる。入れ方は次の3行で、`--json` のときも標準エラーに出す（標準出力は JSON 1つだけ）。
+  - `macOS: Google Chrome を入れてください`
+  - `Ubuntu: https://www.google.com/chrome/ から Google Chrome の .deb を落として、sudo apt install ./<落とした .deb> で入れてください`
+  - `CHROME_PATH で場所を指定できます`
+- 見つかったブラウザを起動できないときは、終了コード 1、`error.code` が `browser-failed`、`error.message` が `ブラウザを起動できませんでした（<ブラウザのパス>）: <理由>` で始まる形で終わる。標準エラーには、見つからないときの入れ方と同じ出し方で次の3行の案内を出す（`--json` のときも標準エラーに出し、標準出力は JSON 1つだけ）。
+  - `CHROME_PATH で別の Chrome を指定できます`
+  - `root やコンテナなど、サンドボックスが使えない環境では起動できないことがあります`
+  - `Ubuntu: snap 版の Chromium は起動できないことがあります。https://www.google.com/chrome/ から Google Chrome の .deb を入れてください`
+- ブラウザを起動できなかったときは、`slides/`・`script.yaml`・新しい `source/` の中身を書かず、作業フォルダの前からの中身（前回の `source/`・`slides/`・`script.yaml`）は変えない（描けなかったストップがあるときと同じ）。
+- ブラウザはサンドボックスを切らずに起動する（`--no-sandbox` を付けない。失敗しても付け直して再試行しない）。サンドボックスを切るための設定や環境変数は持たない。理由は ADR（`domain: snapshot`）に書く。
 
 ## 受け入れ条件
 
@@ -38,3 +47,6 @@
 - **SNAP-009**: `CHROME_PATH` に存在しないパスを指定して取得したとき、ほかの場所に Chrome があっても終了コード 1、`error.code` が `browser-not-found` になり、標準エラーに `CHROME_PATH で場所を指定できます` が出る
 - **SNAP-010**: 2つ目のストップに読み込みの終わらない画像（模したサーバーが応答しない）を持つ資料を、空の作業フォルダに `--json` 付きで取得したとき、終了コード 1、`error.code` が `snapshot-failed` になり、`error.message` が `ストップ 2 を描けませんでした: ` で始まり、作業フォルダに `script.yaml` と `slides/` ができない
 - **SNAP-011**: 3つのストップの背景色が互いに違う手元の資料のフォルダを取得したとき、`slides/001.png`〜`slides/003.png` が 1920x1080 の PNG で、各画像の中心の色がそのストップの背景色と一致する
+- **SNAP-012**: `CHROME_PATH` を、起動するとすぐ 0 以外で終わる実行できるスクリプトに向けて、空の作業フォルダに `--json` 付きで取得したとき、終了コード 1、`error.code` が `browser-failed` になり、`error.message` が `ブラウザを起動できませんでした（` で始まり、作業フォルダに `script.yaml` と `slides/` ができない。前の取得の中身がある作業フォルダで同じブラウザのまま `--force` を付けて取得し直したとき（キャッシュが使えず資料のページを開く場面）は、同じ終わり方で、`source/`・`slides/`・`script.yaml` の中身が変わらない
+- **SNAP-013**: SNAP-012 と同じブラウザで取得したとき、`--json` あり・なしのどちらでも、標準エラーに `CHROME_PATH で別の Chrome を指定できます` と `root やコンテナなど、サンドボックスが使えない環境では起動できないことがあります` が出る。`--json` のとき標準出力は JSON 1つだけである
+- **SNAP-014**: ブラウザが見つからない環境で取得したとき、`--json` あり・なしのどちらでも、標準エラーに `Ubuntu: https://www.google.com/chrome/ から Google Chrome の .deb を落として` を含む入れ方と `CHROME_PATH で場所を指定できます` が出て、`sudo apt install chromium-browser` が出ない
