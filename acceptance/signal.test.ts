@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cliEntry, Sandbox } from "./helpers/cli.js";
 import { startEngine as startFakeEngine, type FakeEngine } from "./helpers/voicevox.js";
+import { startIrodori } from "./helpers/irodori.js";
 import { writeWork } from "./helpers/work.js";
 
 // render を子プロセスで動かして止めるので、既定の 5 秒を超えうる。
@@ -197,5 +198,24 @@ describe("render を止める", () => {
     expect(code).toBe(143);
     expect(await readFile(join(work, "audio", "001.json"), "utf8")).toBe(previous);
     expect((await readdir(join(work, "audio"))).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+  });
+  test("TTS-100: 1枚目の音声の登録の途中で SIGTERM を送ると 143 で終わり、基準の音声が残り、残りのファイルと .tmp がない", async () => {
+    const fake = await startIrodori();
+    try {
+      fake.voices = () => ({ json: { ok: true }, delayMs: 600_000 });
+      await writeWork(work, [{ narration: "一枚目" }, { narration: "二枚目" }, { narration: "三枚目" }], `${SMALL}voice:\n  engine: irodori\n  firstSlideAsReference: true\n`);
+      const running = start(["render", work], { IRODORI_URL: fake.url });
+      await until(() => fake.registrations().length >= 1);
+      running.child.kill("SIGTERM");
+      const { code } = await running.result;
+      expect(code).toBe(143);
+      expect(fake.speech()).toHaveLength(1);
+      const audio = await readdir(join(work, "audio"));
+      expect(audio).toContain("001.wav");
+      expect(audio).toContain("001.json");
+      expect(audio.filter((name) => /^00[23]/.test(name) || name.endsWith(".tmp"))).toEqual([]);
+    } finally {
+      await fake.close();
+    }
   });
 });

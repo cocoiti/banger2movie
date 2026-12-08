@@ -782,12 +782,13 @@ describe("読み上げの指定", () => {
   );
 
   test(
-    "FETCH-043: --engine irodori の下書きは irodori の既定を持ち validate を通り、--speaker を付けると usage-error で何も作らない",
+    "SCRIPT-020: FETCH-043: --engine irodori の下書きは irodori の既定を持ち validate を通り、--speaker を付けると usage-error で何も作らない",
     async () => {
       const dead = { IRODORI_URL: await deadUrl() };
       await eachSource(["--engine", "irodori"], async (kind, result) => {
         expect(result.code, `${kind}: ${result.stderr}`).toBe(0);
         const voice = (await voiceOf()) as unknown as Record<string, unknown>;
+        expect("firstSlideAsReference" in voice || "seed" in voice, kind).toBe(false);
         expect(voice, kind).toEqual({ engine: "irodori", speed: 1, voiceCaption: "落ち着いた、聞き取りやすい女性の声", styleCaption: "穏やかに、はっきりと話す" });
         const validated = await sandbox.run(["validate", work, "--json"], { env: dead });
         expect((parseSingleJson(validated.stdout) as { errors: unknown[] }).errors, kind).toEqual([]);
