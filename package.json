@@ -42,7 +42,7 @@
   },
   "dependencies": {
     "parse5": "^8.1.1",
-    "puppeteer-core": "^25.19.0",
+    "puppeteer-core": "^26.0.0",
     "undici": "^7.30.5",
     "yaml": "^2.9.1"
   },
