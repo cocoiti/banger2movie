@@ -12,9 +12,10 @@
 - **キー**: 次の値（どれも既定値と設定を埋めたあとの値）を、この順の配列にして JSON の文字列にしたものの SHA-256 の16進。同じキーなら同じ音声とみなす。配列の先頭がエンジンの名前なので、エンジンが違えばキーはぶつからない。
   - `voicevox`: エンジン・話者・スタイル・速さ・台本
   - `gemini`: エンジン・モデル・声の名前・指示（`voice.instruction`）・速さ・台本。話し方（「Gemini」の「話し方（style）」）が空でないときだけ、台本の直前に送る形の版 `speech-metadata-v1` を足す（エンジン・モデル・声の名前・指示・速さ・`speech-metadata-v1`・台本）。話し方が空（指示なしで速さが `1.0`）のときは版を足さない
-  - `irodori`: エンジン・モデル・声の説明・話し方（話し方なしのときは `""`）・参照音声の欄・速さ・シード・台本。シードは `voice.seed`（省いたときは既定の `42`）で、数として入る（例 `42`）。参照音声（`voice.reference`）がないときは、参照音声の欄が `""`。参照音声があるときは、声の説明が `""` で、参照音声の欄がそのファイルの中身の SHA-256（16進の小文字、64 桁すべて）
+  - `irodori`: エンジン・モデル・声の説明・話し方（話し方なしのときは `""`）・参照音声の欄・速さ・シード・台本。シードは `voice.seed`（省いたときは既定の `42`）で、数として入る（例 `42`）。参照音声（`voice.reference`）がないときは、参照音声の欄が `""`。参照音声があるときは、声の説明が `""` で、参照音声の欄がそのファイルの中身の SHA-256（16進の小文字、64 桁すべて）。`voice.firstSlideAsReference` が `true` のときの残りのスライド（下の「基準のスライド」）は、声の説明が `""` で、参照音声の欄が基準のスライドの `audio/<番号>.wav` の中身の SHA-256（16進の小文字、64 桁すべて）。基準のスライドのキーは、`voice.firstSlideAsReference` を書かないときと同じ
 - **参照音声**: Irodori-TTS で声の手本にする音声のファイル。`script.yaml` の `voice.reference` に、作業フォルダの中の相対パスで書く（[script.md](script.md) の「項目の決まり」）。任意で、書かなければ使わない。
-- **参照音声の ID**: `banger2movie-<参照音声のファイルの中身の SHA-256 の16進（小文字）の先頭 16 文字>`。サーバに登録する声の名前として使う。
+- **参照音声の ID**: `banger2movie-<参照音声のファイルの中身の SHA-256 の16進（小文字）の先頭 16 文字>`。サーバに登録する声の名前として使う。基準のスライドの音声を登録するとき（「Irodori-TTS」の「1 枚目の音声を参照音声にする」）は、その `audio/<番号>.wav` の中身の SHA-256 から同じ計算で決める。
+- **基準のスライド**: `skip` が `false` のスライドのうち、番号がいちばん小さいもの。`voice.firstSlideAsReference` が `true` のとき、その音声を残りのスライドの声の手本にする。**残りのスライド**は、基準のスライドのほかの、`skip` が `false` のスライド。
 - **シード**: Irodori-TTS の合成で、初めの雑音を決める整数。`script.yaml` の `voice.seed` に書く（[script.md](script.md) の「項目の決まり」）。省くと `42`。
 - **Gemini の API キー**: 環境変数 `GEMINI_API_KEY` の値（前後の空白を除いたもの）。
 
@@ -198,7 +199,7 @@ Gemini では、1本の動画の中でスライドが変わっても声がそろ
 - `input` には台本だけを、書かれたままの文字列で入れる。声の説明・話し方・速さの句は足さない。
 - 話し方なしのときは `irodori.style_caption` を入れない。
 - `irodori.seed` は必ず送る。値はシード（`voice.seed`、省いたときは `42`）で、JSON の整数で入れる（`0` も整数の `0` のまま送る）。参照音声のあり・なし、話し方のあり・なしによらず送るので、`irodori` は常に本文に入る。1回の `render` のどのスライドにも同じ値を送る（下の「声のそろい方」）。
-- 参照音声がないとき、`voice` は `"none"` で送る。省くとサーバの既定の声の設定に左右されるため。参照音声があるときの `voice` と `irodori` の中身は、下の「参照音声」のとおり。
+- 参照音声がないとき、`voice` は `"none"` で送る。省くとサーバの既定の声の設定に左右されるため。参照音声があるときの `voice` と `irodori` の中身は、下の「参照音声」のとおり。`voice.firstSlideAsReference` が `true` のときの残りのスライドの `voice` と `irodori` の中身は、下の「1 枚目の音声を参照音声にする」のとおり。
 - `stream_format` と、`irodori` のそのほかの項目（`num_steps` など）は送らない。`irodori` に入るのは `voice_caption`・`style_caption`・`seed` だけ。応答のヘッダー `X-Irodori-Seed` は読まない。
 - 要求ごとのタイムアウトは、合成が 600 秒（初回のモデルの読み込みと、サーバの側の待ちを含むため）、`/health` が 30 秒、参照音声の登録が 60 秒。この待ちは、書いたとおりの長さで効く。
   - 通信の層には、応答のヘッダーを待つ時間と本文を待つ時間に、それぞれ既定の上限（300 秒）がある。これに先に切られないよう、Irodori の要求（`/health`・参照音声の登録・合成）は、どれも1回の `render` で1つの接続の設定を通して送り、その設定のヘッダーの待ちと本文の待ちを、合成・`/health`・参照音声の登録の待ちのうち最も長いものにする（既定では 600 000 ミリ秒。合成の待ちを 1 500 ミリ秒にしたときは 60 000、900 000 にしたときは 900 000）。接続を始めるときの待ちは指定せず、通信の層の既定（10 秒）のままにする。
@@ -230,17 +231,109 @@ Gemini では、1本の動画の中でスライドが変わっても声がそろ
   - そのほかの 4xx・5xx（409 は上のとおり成功なので除く）: 再試行も置き換えの要求もせず、`tts-failed` で、`error.message` は `参照音声をサーバに登録できませんでした（HTTP <状態コード>）`。
 - 参照音声のファイルは `render` のはじめの検証でも確かめる（「前提の確認」）。ファイルがなくなっていれば、すべての音声がキャッシュにあっても `invalid-script` で終わる。
 
+#### 1 枚目の音声を参照音声にする
+
+`voice.firstSlideAsReference`（[script.md](script.md) の「項目の決まり」）が `true` のとき、基準のスライド（「用語」）の音声をサーバに参照音声として登録し、残りのスライドをその声で読み上げる。1本の動画の中の声を、1つの音声にそろえるための手（下の「声のそろい方」）。既定は `false` で、`false` か省いたときの本文・キー・要求の順は、この小節によらず上の「呼び方」「参照音声」のとおり。`voice.reference` とは併せて書けない。
+
+- 順序は次のとおり。
+  1. 基準のスライドを、「呼び方」のいつもの要求（`voice` は `"none"`、`irodori.voice_caption` は声の説明、`irodori.style_caption` は話し方、`irodori.seed` はシード）で合成する。キーの合うキャッシュがあれば、合成せずにそれを使う。
+  2. 基準のスライドの `audio/<番号>.wav`（キャッシュのもの、または今作ったもの）を読み、残りのスライドのキーを決める（「用語」の「キー」）。
+  3. 残りのスライドに合成が要るものがあれば、その最初の合成の前に、基準のスライドの WAV を `POST <URL>/v1/audio/voices` で、1回の `render` で1回だけ登録する。基準のスライドの合成が要らなかったときは、`GET <URL>/health` の次の要求が登録になる。
+  4. 残りのスライドのうち合成が要るものを、`script.yaml` の順に1枚ずつ合成する。
+- 登録の要求は「参照音声」と同じ形にする。
+  - 本文は `multipart/form-data` で、部分は `voice_id` と `file` の2つだけ。`voice_id` は、基準のスライドの WAV の中身から決めた参照音声の ID（「用語」）。`file` は、ファイル名が `reference.wav` で、中身は基準のスライドの `audio/<番号>.wav` のバイト列そのまま。`Authorization` のヘッダーは付けない。
+  - 2xx と 409 は成功とし、本文は読まない。置き換え（`PUT`）・削除（`DELETE`）の要求は送らない。
+  - 待ちは参照音声の登録と同じ 60 秒（「呼び方」）。
+- 残りのスライドの合成の本文は次のようになる。ほかの項目は「呼び方」と同じ。
+  - `voice` は登録した ID。
+  - `irodori.voice_caption` は入れない（サーバは参照音声と声の説明を併せないので、声の説明は基準のスライドにだけ効く）。
+  - `irodori.style_caption` は話し方（話し方なしのときは入れない）。
+  - `irodori.seed` は必ず入れる。基準のスライドと同じ値。話し方なしのときは `irodori` が `{"seed": <voice.seed>}` だけになる。
+  - 前の音声に続けて合成する項目（`irodori.continuation_wav`・`irodori.original_text`・`irodori.continuation_latent`）と `irodori.ref_wav` は送らない。`irodori` に入るのは `voice_caption`・`style_caption`・`seed` だけのまま。
+- 基準のスライドは、登録した声で作り直さない（声の説明で作った音声をそのまま動画に使う）。
+- 基準のスライドの WAV の長さは調べず、そのまま渡す。サーバの参照音声の長さの上限（v5 Small で 120 秒）を超えると、サーバが先頭を切って使う。
+- 登録した声はサーバの `voices/` に残り、CLI は消さない。ID は基準のスライドの WAV の中身から決まるので、同じ中身は同じ ID になる（`voice.reference` に同じ中身のファイルを指したときとも同じ ID になる）。
+- 知らせる行: 登録の要求の直前に、標準エラーに `1 枚目の音声を参照音声として登録します（ID: <参照音声の ID>）。登録した声はサーバに残ります` を、1回の `render` で1行だけ出す（登録を再試行しても、409 のときも1行）。`--json` のときも出し、標準出力は JSON 1つだけのまま。登録しない `render` では出さない。この行に `upload` の文字列は入れず、本人の許可を求める文言も入れない（人の声でなく、合成した音声を登録するため）。
+- 登録しないのは次のとき。どのときも知らせる行を出さない。
+  - `voice.firstSlideAsReference` が `false` か、省いたとき。
+  - `skip` が `false` のスライドが1つだけのとき。本文もキーも、`false` のときと同じになる。
+  - 残りのスライドがすべてキャッシュにあるとき（「音声のキャッシュ」）。基準のスライドだけを合成したときも登録しない。
+- 失敗したとき:
+  - 基準のスライドの合成が失敗したら、登録も残りのスライドの合成もせずに、合成の誤り（「誤りと再試行」）で終わる。
+  - 登録の誤りの種類・`error.code`・`error.message`・再試行は「参照音声」の登録の誤りと同じ（通信の失敗の3種で対象は `参照音声の登録`、503 は再試行、401・403 の案内、そのほかの 4xx・5xx は `参照音声をサーバに登録できませんでした（HTTP <状態コード>）`、409 は成功）。
+  - 登録が失敗したら、残りのスライドは1枚も合成せずに終了コード 1 で終わる。基準のスライドの `.wav` と `.json`（前からあるもの、または今作ったもの）は残し、残りのスライドの `.wav` と `.json` は作らない（前からあるものは前のまま）。次の `render` は、基準のスライドを作り直さずに登録からやり直す。
+  - 登録や合成の途中で SIGINT か SIGTERM で止められたときは、「音声のキャッシュ」の止められたときの決まりのとおり。登録の応答は待たずに終わり、書き終えた基準のスライドの `.wav` と `.json` は残り、残りのスライドは作らない。
+- `validate` はサーバにつながず、何も登録しない。
+
 #### 声のそろい方
 
-1本の動画の中で、スライドが変わっても読み上げの声がそろうよう、シードを固定して送る。
+1本の動画の中で、スライドが変わっても読み上げの声がそろうよう、シードを固定して送る。それでもそろわないときのために、1 枚目の音声を参照音声にする手（上の「1 枚目の音声を参照音声にする」）を選べる。
 
 - 1回の `render` のすべてのスライドの合成の要求に、同じ `irodori.seed`（`voice.seed`、省いたときは `42`）を送る。サーバが長い台本を句読点で分けて合成するときも、分けた各部分に同じ要求のシードが使われる。
-- シードを送らないと、サーバは要求ごと（スライドごと）に乱数のシードを選ぶので、スライドごとに声が揺れる。そのため CLI はシードを省かない（出典と確かめた日は docs/adr/2026-12-08-irodori-seed-fixed.md）。
+- シードを送らないと、サーバは要求ごと（スライドごと）に乱数のシードを選ぶので、スライドごとに声が揺れる。そのため CLI はシードを省かない（出典と確かめた日は docs/adr/2026-12-08-irodori-first-slide-reference.md）。
 - 既定の `42` は、どの資料・どの作業フォルダでも同じ値。要求ごとに乱数を変えないことだけが目的で、特別な値ではない。
-- シードは合成の初めの雑音を決めるだけなので、台本（長さ）が違うスライドの声が完全にそろう保証はない。そろわないときは、`voice.seed` を別の整数に変えるか、参照音声（`voice.reference`。上の「参照音声」）を使う。
+- シードは合成の初めの雑音を決めるだけなので、台本（長さ）が違うスライドの声がそろう保証はない。シードを固定しただけではそろわないことが、本物のサーバの実測で分かっている（同じ資料の 7 枚で、スライドごとの基本周波数の中央値の差が 75 Hz。シードを送る前は 72 Hz。測った日と条件は同じ ADR）。
+- そろわないときは、次の順に試す。
+  1. `voice.seed` を別の整数に変える。
+  2. `voice.firstSlideAsReference: true` にする。
+  3. 人が許可のある声を指定したときだけ、参照音声（`voice.reference`。上の「参照音声」）を使う。
 - `voice.seed` を変えると、すべてのスライドを作り直す（「音声のキャッシュ」）。
-- CLI は声のそろい方を測らない（音声の高さなどを調べず、そろっていないことを知らせる行も出さない）。
+- `voice.firstSlideAsReference: true` にするときの注意:
+  - 登録した声はサーバの `voices/` に残り、CLI は消さない。
+  - 基準のスライドを直すと、残りのスライドはすべて作り直しになる（「音声のキャッシュ」）。
+  - 基準のスライドは声の説明で作り、残りのスライドはその音声をまねて作るので、完全には同じ声にならないことがある。
+- CLI は声のそろい方を測らない（音声の高さや話者の埋め込みなどを調べず、そろっていないことを知らせる行も出さない）。
 - シードを受け付けないサーバが 4xx を返したときも、特別な案内は足さず、「誤りと再試行」のそのほかの 4xx と同じに扱う。
+
+##### 本物の確認の手順（受け入れ条件にしない）
+
+声がそろうかは、模したサーバでは確かめられない。人が本物の Irodori-TTS のサーバで次の手順で確かめる。CI では行わず、リポジトリに依存もスクリプトも足さない。
+
+- 測るもの: 基本周波数（F0）ではなく、話者の埋め込みを測る。F0 の中央値は目安に使わない（測り方が粗く、オクターブの取り違えがあるため）。
+  - SpeechBrain の `speechbrain/spkrec-ecapa-voxceleb`（ECAPA-TDNN）の `encode_batch` を使う。各スライドの `audio/<番号>.wav` を 16kHz・モノラルに変えてから埋め込みを作り、L2 で正規化する（`encode_batch` は入力を変換しないので、測る側でそろえる）。
+  - 音声が 1.0 秒より短いスライドは測らない。
+- 報告する値は次の3つ。
+  1. 各スライドの埋め込みと、全スライドの埋め込みの平均（正規化したもの）とのコサイン類似度の、最小と平均
+  2. 各スライドと基準のスライドとのコサイン類似度の最小
+  3. 測ったスライドの数
+- 記録すること: 資料、声の設定（`voice` の中身）、シード、speechbrain と torch の版、モデルを取った日、サーバのコミット。
+- 比べ方: 同じ作業フォルダの同じ台本で、次の3つを同じ測り方で測り、並べる。
+  - (A) VOICEVOX の既定の話者（声が固定なので、台本の中身だけで埋め込みが動く幅を表す）
+  - (B) Irodori でシードだけ（`voice.firstSlideAsReference` が `false`）
+  - (C) Irodori で `voice.firstSlideAsReference: true`
+  - 望ましいのは、(C) の最小が (B) の最小より大きく、(A) の最小に近づくこと。(A) との差を記録する。
+  - 加えてよい比べ: (B) を同じ設定で2回合成し（`audio/` を消して作り直す）、シードで決まる部分の揺れを分ける。
+- 絶対のしきい値は決めない。モデルカードに数値のしきい値がなく、SpeechBrain のコードの既定（`0.25`）は別の録音どうしが同じ人かを判定するための値で、学習も英語が中心のため。値は、同じ条件での比べ合いにだけ使う。
+- 合否は数値だけで決めない。人が聞いた感想と併せて、人が決める。
+- 測り方の最小の例（Python。`speechbrain`・`torch`・`torchaudio` は測る人が別の環境に入れる）:
+
+  ```python
+  import sys
+  import torch
+  import torchaudio
+  from speechbrain.inference.speaker import EncoderClassifier
+
+  enc = EncoderClassifier.from_hparams(source="speechbrain/spkrec-ecapa-voxceleb")
+  embs = []
+  for path in sys.argv[1:]:  # audio/001.wav audio/002.wav ...（1 つ目が基準のスライド）
+      wav, sr = torchaudio.load(path)
+      wav = wav.mean(dim=0, keepdim=True)  # モノラル
+      if wav.shape[1] / sr < 1.0:
+          continue  # 1.0 秒より短い音声は測らない
+      wav = torchaudio.functional.resample(wav, sr, 16000)
+      e = enc.encode_batch(wav).squeeze()
+      embs.append(e / e.norm())
+  m = torch.stack(embs)
+  mean = m.mean(dim=0)
+  mean = mean / mean.norm()
+  to_mean = m @ mean
+  to_base = m @ m[0]
+  print(f"平均との類似度: 最小 {to_mean.min():.3f} 平均 {to_mean.mean():.3f}")
+  print(f"基準のスライドとの類似度: 最小 {to_base[1:].min():.3f}")
+  print(f"測ったスライドの数: {len(embs)}")
+  ```
+
+  基準のスライドが 1.0 秒より短いとき、測れたスライドが 1 つ以下のときは、この例では測れない。
 
 #### 音声の読み取り
 
@@ -312,6 +405,7 @@ Gemini では、1本の動画の中でスライドが変わっても声がそろ
   - ライセンス: 上の「ライセンスと使い方の決まり」の事実（モデルは `MIT`）を、出典と確かめた日（2026-12-08）と一緒に書くこと。
   - 声のそろい方: `voice.seed`（`seed (random seed)` と書き、`voice.speed` と取り違えないようにする）は既定の `42` をすべてのスライドに送って 1 本の動画の中の声をそろえること、途中で声が変わるときは別の整数に変えられること、変えるとすべてのスライドが作り直されること（`re-synthesized`。`voice.seed` と同じ行に書く）、シードを固定して送る前の版で作った Irodori の音声は次の `render` で 1 回だけ作り直されること。
   - 参照音声: `voice.reference` は作業フォルダの中のファイルであること。本人の許可（`permission`）がある声だけを使い、他人の声（`someone else's voice`）を真似ないこと。`voiceCaption` とは併せて使えないこと。サーバに登録した声はサーバに残ること。
+  - 1 枚目の音声を参照音声にすること: `voice.firstSlideAsReference` を `true` にすると、動画に入れる最初のスライドの音声をサーバに登録し、残りのスライドをその声で合成すること。既定は `false` であること。登録した声がサーバに残ること（`remain`）。最初のスライドを直すと残りのスライドがすべて作り直されること（`re-synthesized`）。`voice.reference` とは併せて使えないこと。`voice.firstSlideAsReference` のある行のどれかに、`remain` と `re-synthesized` の両方を書く。途中で声が変わるときは、`voice.seed` を変えたあとにこれを試すこと。
 - スキル（`SKILL.md`）に書くことは [skill.md](skill.md) の「スキルの中身」。
 - `CHANGELOG.md` に書くことは SPEC では決めない（受け入れ条件にしない）。
 
@@ -323,12 +417,19 @@ Gemini では、1本の動画の中でスライドが変わっても声がそろ
 - 音声の長さは、作った WAV のヘッダー（`fmt` のバイトレートと `data` の大きさ）から求める。
 - 書き込みは、`.wav` を一時ファイルに書いてから置き換え、そのあとで `.json` を書く。`.json` があれば、対になる `.wav` は書き終わっている。途中で失敗したときは、書きかけのファイルを `audio/` に残さず、作り直せなかったスライドの `.json` は前のまま（または無いまま）にする。次の `render` はそのスライドを作り直す。
 - `render` が SIGINT か SIGTERM で止められたとき（[cli.md](cli.md) の「シグナルで止められたとき」）も同じで、書きかけのファイルを `audio/` に残さず、合成の途中だったスライドの `.json` は前のまま（または無いまま）にする。エンジンの応答は待たずに終わる。それまでに書き終えたスライドの `.wav` と `.json` は残り、次の `render` はそれを使う。
-- キーはエンジンごとの並びなので、`voice.engine` を切り替えるとすべてのスライドを作り直す。Gemini では、モデル（設定の `geminiModel` の変更を含む）・声・指示・速さ・台本のどれかが変わったスライドを作り直す。Irodori では、モデルの名前（`voice.model`）・声の説明・話し方・参照音声の中身・速さ・シード（`voice.seed`）・台本のどれかが変わったスライドを作り直す（参照音声を足す・外すことも含む）。シードはすべてのスライドに共通なので、`voice.seed` を変えるとすべてのスライドを作り直す。台本を1枚だけ直したときは、そのスライドだけを作り直す（先頭のスライドを直しても、ほかのスライドは作り直さない）。設定の `geminiModel` を変えても、Irodori の音声は作り直さない。
+- キーはエンジンごとの並びなので、`voice.engine` を切り替えるとすべてのスライドを作り直す。Gemini では、モデル（設定の `geminiModel` の変更を含む）・声・指示・速さ・台本のどれかが変わったスライドを作り直す。Irodori では、モデルの名前（`voice.model`）・声の説明・話し方・参照音声の中身・速さ・シード（`voice.seed`）・台本のどれかが変わったスライドを作り直す（参照音声を足す・外すことも含む）。シードはすべてのスライドに共通なので、`voice.seed` を変えるとすべてのスライドを作り直す。台本を1枚だけ直したときは、そのスライドだけを作り直す（先頭のスライドを直しても、ほかのスライドは作り直さない。ただし Irodori で `voice.firstSlideAsReference` が `true` のときは下のとおりで、これが成り立つのは `false` か省いたときだけ）。設定の `geminiModel` を変えても、Irodori の音声は作り直さない。
 - Irodori のキーの声の説明・話し方・シードは、既定を埋めたあとの値（`voice.voiceCaption`・`voice.styleCaption` を省いたときは既定の文、`voice.seed` を省いたときは `42`）。`voice.seed` を省いたときと `voice.seed: 42` を書いたときは同じキーになり、書き足しても作り直さない。参照音声があるときの声の説明は `""`。
 - Irodori のキーの参照音声の欄は、ファイルの中身だけで決まる。ファイルの名前や置き場所だけを変えて `voice.reference` を書き直しても作り直さず、中身を変えるとすべてのスライドを作り直す。参照音声がないときの並びは、参照音声の欄が `""` で、参照音声の欄のない並びにはならない。
+- Irodori で `voice.firstSlideAsReference` が `true` のとき、基準のスライドのキーは `false` のときと同じで、残りのスライドのキーは基準のスライドの WAV の中身で決まる（「用語」の「キー」）。そのため次のようになる。
+  - 残りのスライドのキーを求めるため、`true` のときに限って、基準のスライドの `audio/<番号>.wav`（キャッシュのもの、または今作ったもの）を読む。
+  - 基準のスライドを作り直して WAV の中身が変わると、残りのスライドはすべて作り直しになる。基準のスライドを作り直すのは、基準のスライドを直した（台本・声の説明など、そのキーが変わった）ときと、その音声を `audio/` から消したとき。作り直した WAV が前と同じバイト列なら、残りのスライドのキーは変わらず、作り直さない（本物のサーバが同じバイト列を返す保証はない）。基準のスライドの `.json` があって `.wav` がないときは、上の決まりのとおりキャッシュなしとして基準のスライドを作り直す。
+  - 残りのスライドを1枚だけ直すと、作り直すのはその1枚だけ。登録は同じ ID なので、公式のサーバでは 409 になり、成功として扱う。
+  - `false`（または省略）と `true` を切り替えると、残りのスライドだけを作り直し、基準のスライドは作り直さない。
+  - `skip` が `false` のスライドが1つだけのときは、`true` でも `false` でも同じキーになる。
+  - 基準のスライドが変わる（先頭のスライドの `skip` を切り替えるなど）と、新しい基準のスライドのキーは `false` のときの並びになり、残りのスライドのキーは新しい基準の WAV の中身で決まる。
 - シードのない並び（エンジン・モデル・声の説明・話し方・参照音声の欄・速さ・台本）のキーで作ってある Irodori の音声は、キーが合わずにすべて作り直す（シードを送らずに合成していたころの音声で、スライドごとに声がそろっていないため）。VOICEVOX と Gemini のキーの並びにシードは入らず、それらの音声は作り直さない。
 - Gemini のキーには、話し方が空でないときだけ送る形の版が入る（「用語」の「キー」）。そのため、版のない並び（エンジン・モデル・声の名前・指示・速さ・台本）のキーで作ってある音声のうち、指示か速さ（`1.0` 以外）を使ったものは、キーが合わずに作り直す（指示や速さの句を台本の前に足して送っていたころの音声で、指示が読み上げられているため）。指示なしで速さが `1.0` の音声は、並びが同じなので作り直さない。
-- 合成が要るスライドが1つもない（すべてキャッシュにある）ときは、エンジンにつながない（VOICEVOX の話者の一覧も取りに行かず、Gemini の API キーも確かめず、Irodori の `/health` にも要求せず、参照音声も登録せず、参照音声の知らせる行も出さない）。VOICEVOX が止まっていても、`GEMINI_API_KEY` がなく Gemini につながらなくても、Irodori-TTS のサーバが止まっていても、台本と声の設定を変えていなければ `render` できる。
+- 合成が要るスライドが1つもない（すべてキャッシュにある）ときは、エンジンにつながない（VOICEVOX の話者の一覧も取りに行かず、Gemini の API キーも確かめず、Irodori の `/health` にも要求せず、参照音声も登録せず、参照音声の知らせる行も出さない。`voice.firstSlideAsReference` が `true` のときも、基準のスライドの音声を登録せず、その知らせる行も出さない）。VOICEVOX が止まっていても、`GEMINI_API_KEY` がなく Gemini につながらなくても、Irodori-TTS のサーバが止まっていても、台本と声の設定を変えていなければ `render` できる。
 
 ### 前提の確認
 
@@ -341,7 +442,7 @@ Gemini では、1本の動画の中でスライドが変わっても声がそろ
 
 - `voicevox`: エンジンにつながるか（`tts-unavailable`）と話者（`speaker-not-found`）。
 - `gemini`: API キー（`gemini-api-key-missing`）、続けて声の名前（`speaker-not-found`）。どちらも API に要求する前に確かめる。`validate` は API キーを確かめない。
-- `irodori`: サーバにつながるか。1回の `render` で1回だけ `GET <URL>/health` を送り、本文は読まずに、2xx ならよいとする。つながらなければ `tts-unavailable`、30 秒で応答が終わらなければ `tts-timeout`、応答の途中で切れたときと 4xx・5xx のときは `tts-failed`（「Irodori-TTS」の「誤りと再試行」）。参照音声があるときは、続けて参照音声を1回だけ登録する（「Irodori-TTS」の「参照音声」）。`validate` はサーバにつながず、`IRODORI_URL` も読まない。
+- `irodori`: サーバにつながるか。1回の `render` で1回だけ `GET <URL>/health` を送り、本文は読まずに、2xx ならよいとする。つながらなければ `tts-unavailable`、30 秒で応答が終わらなければ `tts-timeout`、応答の途中で切れたときと 4xx・5xx のときは `tts-failed`（「Irodori-TTS」の「誤りと再試行」）。参照音声があるときは、続けて参照音声を1回だけ登録する（「Irodori-TTS」の「参照音声」）。`voice.firstSlideAsReference` が `true` のときの登録は、ここでは行わず、「Irodori-TTS」の「1 枚目の音声を参照音声にする」の順序で行う（基準のスライドの音声ができたあと、残りのスライドの最初の合成の前）。`validate` はサーバにつながず、`IRODORI_URL` も読まない。
 
 ## 受け入れ条件
 
@@ -422,3 +523,16 @@ Gemini では、1本の動画の中でスライドが変わっても声がそろ
 - **TTS-085**: リポジトリの `README.md` の Gemini の読み上げの説明に、`vary`、`seed`、`2026-12-08`、`voice.instruction`、`short`、`voicevox`、`irodori`、`audio/` の文字列がある（声がスライドごとに揺れうること、公式の文書に声を固定する方法が見つからなかったこと、指示を短くすること、揺れが気になるときの選び方、1 枚だけ直したときの調子の変わりと全部の作り直し方の説明として）。`google cloud`・`oauth`・`youtube-client.json`・`quota`・`upload`（大文字と小文字を区別しない）の文字列がない
 - **TTS-086**: TTS-038 と同じ2枚の `script.yaml` を `render` したとき、模した Gemini に届く2回の本文のどの階層にも `seed`・`temperature`・`previous_interaction_id` のキーがなく、`generation_config` のキーが `speech_config` だけになる
 - **TTS-087**: 応答を遅らせる模した VOICEVOX で2枚の `script.yaml` の `render` を始め、合成の要求が届いたあとに `render` のプロセスへ SIGTERM を送ったとき、終了コード 143 で終わり、`audio/` に `.tmp` で終わるファイルが残らず、合成の途中だったスライドの `audio/<番号>.json` ができない。そのスライドの `audio/<番号>.json` が前からあるときは、中身が変わらない
+- **TTS-088**: 模した Irodori（`IRODORI_URL` で指す。合成のたびに `input` から決まる 24000 Hz・モノラル・16 bit の短い WAV を返し、台本が違えば違うバイト列を返す）で、`voice: {engine: irodori, firstSlideAsReference: true}` を持つ3枚の `script.yaml` を `render` したとき、模した Irodori の記録が `GET /health`、1枚目の `POST /v1/audio/speech`、`POST /v1/audio/voices`、2枚目の `POST /v1/audio/speech`、3枚目の `POST /v1/audio/speech` の順に並び、`POST /v1/audio/voices` はちょうど1回になる。登録の本文は `multipart/form-data` で、部分が `voice_id` と `file` の2つだけ、`voice_id` が `banger2movie-<audio/001.wav の中身の SHA-256 の16進の先頭 16 文字>`、`file` のファイル名が `reference.wav`、`file` の中身が `audio/001.wav` のバイト列と等しく、`Authorization` のヘッダーがない。`PUT`・`DELETE` の要求は届かない
+- **TTS-089**: TTS-088 と同じ `render` で、1枚目の合成の本文は `voice` が `none`、`irodori` が `{"voice_caption": "落ち着いた、聞き取りやすい女性の声", "style_caption": "穏やかに、はっきりと話す", "seed": 42}` とちょうど等しい。2枚目と3枚目の合成の本文は、`voice` が TTS-088 の `voice_id` と等しく、`irodori` が `{"style_caption": "穏やかに、はっきりと話す", "seed": 42}` とちょうど等しい。どの本文のどの階層にも `continuation_wav`・`original_text`・`continuation_latent`・`ref_wav` のキーがない
+- **TTS-090**: `voice: {engine: irodori, firstSlideAsReference: true, voiceCaption: 低めの男性の声, styleCaption: "", seed: 7}` を持つ3枚の `script.yaml` を模した Irodori で `render` したとき、1枚目の合成の本文の `irodori` が `{"voice_caption": "低めの男性の声", "seed": 7}` とちょうど等しく、2枚目と3枚目の `irodori` が `{"seed": 7}` とちょうど等しい
+- **TTS-091**: `voice: {engine: irodori}` を持つ3枚の `script.yaml`（`voice.firstSlideAsReference` を省く）と、`voice: {engine: irodori, firstSlideAsReference: false}` を持つ3枚の `script.yaml` を、それぞれ模した Irodori で `render` したとき、どちらも `POST /v1/audio/voices` が0回で、3回の合成の本文の `voice` がどれも `none`、`audio/*.json` の `key` がどれも `["irodori", "irodori-tts", "落ち着いた、聞き取りやすい女性の声", "穏やかに、はっきりと話す", "", 1, 42, <台本>]` の JSON の文字列の SHA-256 と等しく、標準エラーに `参照音声として登録します` が出ない
+- **TTS-092**: TTS-088 の `render` のあと、`audio/001.json` の `key` が `["irodori", "irodori-tts", "落ち着いた、聞き取りやすい女性の声", "穏やかに、はっきりと話す", "", 1, 42, <1枚目の台本>]` の JSON の文字列の SHA-256 と等しく、`audio/002.json`・`audio/003.json` の `key` が `["irodori", "irodori-tts", "", "穏やかに、はっきりと話す", <audio/001.wav の中身の SHA-256 の16進（小文字、64 桁）>, 1, 42, <そのスライドの台本>]` の JSON の文字列の SHA-256 と等しい
+- **TTS-093**: TTS-088 の `render` のあと、何も変えずにもう一度 `render` すると、模した Irodori への要求（`/health` と `/v1/audio/voices` を含む）が0回で、標準エラーに `参照音声として登録します` が出ない。`IRODORI_URL` をつながらない先にしても、終了コード 0 で動画ができる
+- **TTS-094**: 模した Irodori が、初めての `voice_id` の `POST /v1/audio/voices` に 201、すでにある `voice_id` に 409 を返すとき、TTS-088 と同じ `script.yaml` を一度 `render` したあと、2枚目の台本だけを直して `--json` 付きで `render` すると、終了コード 0 で、この `render` の記録が `GET /health`、`POST /v1/audio/voices`（`voice_id` は1回目と同じ）、2枚目の合成1回の順に並び、標準エラーに `登録できませんでした` の文字列が出ず、`audio/001.json` と `audio/003.json` は変わらない。続けて1枚目の台本だけを直して `render` すると、合成の要求が3回（1枚目、そのあとに `POST /v1/audio/voices` が1回、そのあと2枚目・3枚目）届き、登録の `voice_id` が前の `render` のものと違い、新しい `audio/001.wav` の中身の SHA-256 の先頭 16 文字のものになる
+- **TTS-095**: TTS-088 の `render` のあと、`voice.firstSlideAsReference` を `false` に書き換えて `render` すると、合成の要求が2枚目と3枚目の2回で、その本文の `voice` が `none`、`POST /v1/audio/voices` が0回になる。`voice: {engine: irodori}` で一度 `render` した3枚の作業フォルダに `firstSlideAsReference: true` を書き足して `render` すると、合成の要求が2枚目と3枚目の2回（1枚目は0回）で、`POST /v1/audio/voices` が1回、その `file` の中身が前からある `audio/001.wav` と等しい
+- **TTS-096**: TTS-088 と同じ `render` を `--json` 付きで行ったとき、終了コード 0 で、標準エラーに `1 枚目の音声を参照音声として登録します（ID: <TTS-088 の voice_id>）。登録した声はサーバに残ります` がちょうど1行出て、標準エラーに `upload` と `許可` の文字列がなく、標準出力は JSON 1つだけになる。`--json` なしで成功したときも、その行がちょうど1行出る
+- **TTS-097**: TTS-088 と同じ `script.yaml` で、模した Irodori が `POST /v1/audio/voices` に 500 を返すとき、`--json` 付きの `render` は終了コード 1、`error.code` が `tts-failed` で、`error.message` に `参照音声をサーバに登録できませんでした（HTTP 500）` が入り、合成の要求は1枚目の1回だけ（2枚目・3枚目は0回）で、`audio/001.wav` と `audio/001.json` が残り、`audio/` に `002`・`003` のファイルができない。そのあと模した Irodori を直して `render` すると、合成の要求は2枚目と3枚目の2回になる。401 を返すときは、`tts-failed` で、`error.message` に `IRODORI_API_KEY を設定せずにサーバを起動してください` が入り、2枚目・3枚目の合成は0回になる。`BANGER2MOVIE_IRODORI_RETRY_WAIT_MS=1` で、`POST /v1/audio/voices` に1回 503、次に 201 を返すときは、終了コード 0 で、`POST /v1/audio/voices` が2回、標準エラーに `5秒待って再試行します（1/3）` を含む行が1行、`参照音声として登録します` を含む行がちょうど1行出る
+- **TTS-098**: `voice: {engine: irodori, firstSlideAsReference: true}` で、`skip` が `false` のスライドが1つだけ（1枚だけ、または3枚のうち2枚が `skip: true`）の `script.yaml` を模した Irodori で `render` したとき、`POST /v1/audio/voices` が0回で、標準エラーに `参照音声として登録します` が出ず、合成の本文の `voice` が `none`、`irodori` が `{"voice_caption": "落ち着いた、聞き取りやすい女性の声", "style_caption": "穏やかに、はっきりと話す", "seed": 42}` とちょうど等しく、`.json` の `key` が `firstSlideAsReference` を省いたときと等しい。1枚目が `skip: true` の3枚の `script.yaml` を `render` したときは、2枚目の合成の本文の `voice` が `none`、登録の `file` の中身が `audio/002.wav` のバイト列と等しく、`voice_id` が `audio/002.wav` の中身の SHA-256 の先頭 16 文字のもので、3枚目の合成の本文の `voice` がその `voice_id` と等しく、`audio/` に `001` のファイルができない
+- **TTS-099**: リポジトリの `README.md` に `voice.firstSlideAsReference` の文字列があり、`voice.firstSlideAsReference` のある行のどれかに `re-synthesized` と `remain` の両方がある（最初のスライドを直すと残りのスライドが作り直されることと、登録した声がサーバに残ることの説明として）。`google cloud`・`oauth`・`youtube-client.json`・`quota`・`upload`（大文字と小文字を区別しない）の文字列がない
+- **TTS-100**: `voice: {engine: irodori, firstSlideAsReference: true}` を持つ3枚の `script.yaml` の `render` を、`POST /v1/audio/voices` の応答を遅らせる模した Irodori で始め、登録の要求が届いたあとに `render` のプロセスへ SIGTERM を送ったとき、終了コード 143 で終わり、合成の要求は1枚目の1回だけで、`audio/001.wav` と `audio/001.json` が残り、`audio/` に `002`・`003` のファイルと `.tmp` で終わるファイルがない

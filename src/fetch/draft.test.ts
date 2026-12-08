@@ -91,7 +91,7 @@ describe("formatDraftScript", () => {
     expect(formatDraftScript(INFO, STOPS, draftVoice("gemini", undefined))).toContain("speed: 1.0");
   });
 
-  test("irodori の voice は engine・speed・voiceCaption・styleCaption の順で、speaker・style を書かない", () => {
+  test("irodori の voice は engine・speed・voiceCaption・styleCaption の順で、speaker・style・seed・firstSlideAsReference を書かない", () => {
     const text = formatDraftScript(INFO, STOPS, draftVoice("irodori", undefined));
     expect(text).toContain(
       "voice:\n  engine: irodori\n  speed: 1.0\n  voiceCaption: 落ち着いた、聞き取りやすい女性の声\n  styleCaption: 穏やかに、はっきりと話す\nslides:",

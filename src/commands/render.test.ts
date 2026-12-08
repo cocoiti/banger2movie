@@ -466,3 +466,61 @@ describe("render（irodori の参照音声）", () => {
     expect(irodori.requests).toHaveLength(0);
   });
 });
+
+describe("render（irodori の 1 枚目の音声を参照音声にする）", () => {
+  let irodori: FakeIrodori;
+  const THREE_SLIDES = `${TWO_SLIDES}  - image: slides/001.png\n    narration: 三枚目\n`;
+  const BASED_VOICE = "voice:\n  engine: irodori\n  firstSlideAsReference: true\n";
+  const NOTICE = /^1 枚目の音声を参照音声として登録します（ID: banger2movie-[0-9a-f]{16}）。登録した声はサーバに残ります$/;
+
+  beforeEach(async () => {
+    irodori = await startFakeIrodori();
+    await writeScript(THREE_SLIDES, BASED_VOICE);
+  });
+
+  afterEach(async () => {
+    await irodori.close();
+  });
+
+  const noticeLines = (stderr: string): number => stderr.split("\n").filter((line) => NOTICE.test(line)).length;
+  const sentVoices = (): unknown[] => irodori.to(SPEECH_PATH).map((request) => (JSON.parse(request.body) as { voice: unknown }).voice);
+
+  test("1 枚目を合成してから1回だけ登録して知らせる行を1行出し、残りを登録した声で合成する。もう一度 render すると要求も知らせる行もない", async () => {
+    const first = await exec(["render", dir, "--json"], { IRODORI_URL: irodori.url });
+    expect(first.code).toBe(0);
+    expect(JSON.parse(first.stdout)).toMatchObject({ ok: true, slides: 3 });
+    expect(irodori.requests.map((request) => request.url)).toEqual(["/health", SPEECH_PATH, VOICES_PATH, SPEECH_PATH, SPEECH_PATH]);
+    const [base, ...rest] = sentVoices();
+    expect(base).toBe("none");
+    expect(rest).toEqual([expect.stringMatching(/^banger2movie-[0-9a-f]{16}$/), rest[0]]);
+    expect(first.stderr).toContain(`（ID: ${String(rest[0])}）`);
+    expect(noticeLines(first.stderr)).toBe(1);
+
+    irodori.requests.length = 0;
+    const second = await exec(["render", dir], { IRODORI_URL: irodori.url });
+    expect(second.code).toBe(0);
+    expect(irodori.requests).toHaveLength(0);
+    expect(second.stderr).not.toContain("参照音声として登録します");
+  });
+
+  test("firstSlideAsReference を false にすると、登録せずに残りのスライドだけを作り直す", async () => {
+    expect((await exec(["render", dir], { IRODORI_URL: irodori.url })).code).toBe(0);
+    irodori.requests.length = 0;
+    await writeScript(THREE_SLIDES, BASED_VOICE.replace("true", "false"));
+    const { code, stderr } = await exec(["render", dir], { IRODORI_URL: irodori.url });
+    expect(code).toBe(0);
+    expect(irodori.requests.map((request) => request.url)).toEqual(["/health", SPEECH_PATH, SPEECH_PATH]);
+    expect(sentVoices()).toEqual(["none", "none"]);
+    expect(stderr).not.toContain("参照音声として登録します");
+  });
+
+  test("登録に失敗したら tts-failed で、1 枚目の音声だけを残し、残りを合成しない", async () => {
+    irodori.voices = (res) => res.writeHead(500).end();
+    const { code, stdout, stderr } = await exec(["render", dir, "--json"], { IRODORI_URL: irodori.url });
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).error).toEqual({ code: "tts-failed", message: "参照音声をサーバに登録できませんでした（HTTP 500）" });
+    expect(irodori.to(SPEECH_PATH)).toHaveLength(1);
+    expect(noticeLines(stderr)).toBe(1);
+    expect((await readdir(join(dir, "audio"))).sort()).toEqual(["001.json", "001.wav"]);
+  });
+});

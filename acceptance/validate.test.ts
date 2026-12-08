@@ -449,4 +449,41 @@ describe("irodori の参照音声", () => {
     }
     expect(fake.requests).toHaveLength(0);
   });
+  test("SCRIPT-019: voice.firstSlideAsReference は真偽値だけ通り、voice.reference との併用・型違い・エンジン違いは path 付きの誤りで、サーバにはつながない", async () => {
+    await put("ref/me.wav", Buffer.from("RIFFdummy"));
+    for (const voice of [
+      "  engine: irodori\n  firstSlideAsReference: true\n",
+      "  engine: irodori\n  firstSlideAsReference: false\n",
+      "  engine: irodori\n  firstSlideAsReference: false\n  reference: ref/me.wav\n",
+      "  engine: irodori\n  firstSlideAsReference: true\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  seed: 7\n",
+    ]) {
+      const ok = await validateVoice(voice);
+      expect(ok.errors, voice).toEqual([]);
+      expect(ok.code, voice).toBe(0);
+    }
+    const typeErrors: [string, string][] = [
+      ['"a"', 'true か false にしてください（"a"）'],
+      ["1", "true か false にしてください（1）"],
+      ["null", "true か false にしてください（null）"],
+    ];
+    for (const [value, message] of typeErrors) {
+      const result = await validateVoice(`  engine: irodori\n  firstSlideAsReference: ${value}\n`);
+      expect(result.code, value).toBe(1);
+      expect(result.errors, value).toContainEqual({ path: "voice.firstSlideAsReference", message });
+    }
+    const both = await validateVoice("  engine: irodori\n  firstSlideAsReference: true\n  reference: ref/me.wav\n");
+    expect(both.code).toBe(1);
+    expect(both.errors).toContainEqual({ path: "voice.firstSlideAsReference", message: "voice.reference と併せては指定できません" });
+    const wrongType = await validateVoice('  engine: irodori\n  firstSlideAsReference: "a"\n  reference: ref/me.wav\n');
+    expect(wrongType.errors).toHaveLength(1);
+
+    for (const [engine, name] of [["", "voicevox"], ["  engine: voicevox\n", "voicevox"], ["  engine: gemini\n", "gemini"]] as const) {
+      const { errors, code } = await validateVoice(`${engine}  firstSlideAsReference: true\n`);
+      expect(code, name).toBe(1);
+      expect(errors, name).toContainEqual({ path: "voice.firstSlideAsReference", message: `${name} では指定できません` });
+      const typed = await validateVoice(`${engine}  firstSlideAsReference: "a"\n`);
+      expect(typed.errors.filter((e) => e.path === "voice.firstSlideAsReference"), name).toHaveLength(1);
+    }
+    expect(fake.requests).toHaveLength(0);
+  });
 });

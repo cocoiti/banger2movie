@@ -910,3 +910,262 @@ describe("Irodori の待ちと通信の失敗の分け方", () => {
     for (const absent of ["google cloud", "oauth", "youtube-client.json", "quota", "upload"]) expect(readme.toLowerCase(), absent).not.toContain(absent);
   });
 });
+
+describe("1 枚目の音声を参照音声にする（voice.firstSlideAsReference）", () => {
+  const FIRST_VOICE = "voice:\n  engine: irodori\n  firstSlideAsReference: true\n";
+  const THREE: SlideSpec[] = [{ narration: "一枚目の台本" }, { narration: "二枚目の台本" }, { narration: "三枚目の台本" }];
+  const FIRST_NOTICE = "参照音声として登録します";
+
+  /** 台本が違えば違うバイト列を返す模した Irodori を立てる。 */
+  async function startDistinct(): Promise<FakeIrodori> {
+    return startFake((request) => {
+      const input = String(sentSpeech(request).input);
+      const wav = makeWav(0.3);
+      createHash("sha256").update(input).digest().copy(wav, 44);
+      return { headers: { "content-type": "audio/wav" }, body: wav };
+    });
+  }
+
+  const sha64 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
+  const idOf = (bytes: Buffer): string => `banger2movie-${sha64(bytes).slice(0, 16)}`;
+  const wavBytes = (name: string): Promise<Buffer> => readFile(join(work, "audio", name));
+  const sequence = (fake: FakeIrodori): string[] => fake.requests.map((r) => `${r.method} ${r.path}`);
+  const SPEECH = "POST /v1/audio/speech";
+  const VOICES = "POST /v1/audio/voices";
+
+  function registered(request: { headers: Record<string, string | string[] | undefined>; raw: Buffer }): { voiceId: string; file: Buffer; filename?: string; names: string[] } {
+    const parts = parseMultipart(String(request.headers["content-type"]), request.raw);
+    return {
+      voiceId: parts.find((p) => p.name === "voice_id")?.content.toString("utf8") ?? "",
+      file: parts.find((p) => p.name === "file")?.content ?? Buffer.alloc(0),
+      filename: parts.find((p) => p.name === "file")?.filename,
+      names: parts.map((p) => p.name).sort(),
+    };
+  }
+
+  function hasKey(value: unknown, names: string[]): boolean {
+    if (value === null || typeof value !== "object") return false;
+    return Object.entries(value).some(([key, inner]) => names.includes(key) || hasKey(inner, names));
+  }
+
+  async function first(slides = THREE, voice = FIRST_VOICE): Promise<FakeIrodori> {
+    const fake = await startDistinct();
+    await writeScript(slides, voice);
+    const result = await render(fake);
+    expect(result.code, result.stderr).toBe(0);
+    return fake;
+  }
+
+  test("TTS-088: 3枚の要求が health・1枚目の合成・登録1回・2・3枚目の合成の順で、登録の形が決まりどおり", async () => {
+    const fake = await first();
+    expect(sequence(fake)).toEqual([`GET ${HEALTH_PATH}`, SPEECH, VOICES, SPEECH, SPEECH]);
+    expect(fake.requests.some((r) => r.method === "PUT" || r.method === "DELETE")).toBe(false);
+    const request = fake.registrations()[0]!;
+    expect(request.headers.authorization).toBeUndefined();
+    const info = registered(request);
+    const wav = await wavBytes("001.wav");
+    expect(info.names).toEqual(["file", "voice_id"]);
+    expect(info.filename).toBe("reference.wav");
+    expect(info.file.equals(wav)).toBe(true);
+    expect(info.voiceId).toBe(idOf(wav));
+  });
+
+  test("TTS-089: 1枚目は voice none と声の説明・話し方・seed、2・3枚目は登録した ID と話し方・seed だけで、継続のキーがない", async () => {
+    const fake = await first();
+    const id = registered(fake.registrations()[0]!).voiceId;
+    const bodies = fake.speech().map(sentSpeech);
+    expect(bodies).toHaveLength(3);
+    expect(bodies[0]!.voice).toBe("none");
+    expect(bodies[0]!.irodori).toEqual({ voice_caption: DEFAULT_VOICE_CAPTION, style_caption: DEFAULT_STYLE_CAPTION, seed: 42 });
+    for (const body of bodies.slice(1)) {
+      expect(body.voice).toBe(id);
+      expect(body.irodori).toEqual({ style_caption: DEFAULT_STYLE_CAPTION, seed: 42 });
+    }
+    for (const body of bodies) expect(hasKey(body, ["continuation_wav", "original_text", "continuation_latent", "ref_wav"])).toBe(false);
+  });
+
+  test("TTS-090: voiceCaption・styleCaption 空・seed 7 を併せると、1枚目が {voice_caption, seed: 7}、2・3枚目が {seed: 7}", async () => {
+    const fake = await first(THREE, `${FIRST_VOICE}  voiceCaption: 低めの男性の声\n  styleCaption: ""\n  seed: 7\n`);
+    const bodies = fake.speech().map(sentSpeech);
+    expect(bodies[0]!.irodori).toEqual({ voice_caption: "低めの男性の声", seed: 7 });
+    expect(bodies[1]!.irodori).toEqual({ seed: 7 });
+    expect(bodies[2]!.irodori).toEqual({ seed: 7 });
+  });
+
+  test("TTS-091: 省略と false のときは、登録0回・voice がどれも none・key が今の並び・知らせる行なし", async () => {
+    for (const voice of [IRODORI_VOICE, `${IRODORI_VOICE}  firstSlideAsReference: false\n`]) {
+      await rm(join(work, "audio"), { recursive: true, force: true });
+      const fake = await startDistinct();
+      await writeScript(THREE, voice);
+      const result = await render(fake);
+      expect(result.code, result.stderr).toBe(0);
+      expect(fake.registrations(), voice).toHaveLength(0);
+      expect(fake.speech().map((r) => sentSpeech(r).voice)).toEqual(["none", "none", "none"]);
+      for (const [i, slide] of THREE.entries()) {
+        const key = (await readJson(`00${i + 1}.json`)).key;
+        expect(key, voice).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, 42, slide.narration]));
+      }
+      expect(result.stderr).not.toContain(FIRST_NOTICE);
+    }
+  });
+
+  test("TTS-092: true のときの key は、1枚目が今の並び、2・3枚目が声の説明 空と基準の WAV のハッシュ値", async () => {
+    await first();
+    const base = sha64(await wavBytes("001.wav"));
+    expect(base).toMatch(/^[0-9a-f]{64}$/);
+    expect((await readJson("001.json")).key).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, 42, "一枚目の台本"]));
+    expect((await readJson("002.json")).key).toBe(sha256(["irodori", "irodori-tts", "", DEFAULT_STYLE_CAPTION, base, 1, 42, "二枚目の台本"]));
+    expect((await readJson("003.json")).key).toBe(sha256(["irodori", "irodori-tts", "", DEFAULT_STYLE_CAPTION, base, 1, 42, "三枚目の台本"]));
+  });
+
+  test("TTS-093: 何も変えずにもう一度 render すると要求0回で知らせる行がなく、サーバにつながらなくても終了コード 0", async () => {
+    const fake = await first();
+    fake.requests.length = 0;
+    const again = await render(fake);
+    expect(again.code, again.stderr).toBe(0);
+    expect(fake.requests).toHaveLength(0);
+    expect(again.stderr).not.toContain(FIRST_NOTICE);
+    const offline = await render(await deadUrl());
+    expect(offline.code, offline.stderr).toBe(0);
+    expect(await exists(join(work, "video.mp4"))).toBe(true);
+  });
+
+  test("TTS-094: 2枚目だけ直すと登録（409）のあと2枚目の合成1回、1枚目を直すと合成3回で voice_id が変わる", async () => {
+    const fake = await first();
+    const firstId = registered(fake.registrations()[0]!).voiceId;
+    const before = [await readFile(join(work, "audio", "001.json"), "utf8"), await readFile(join(work, "audio", "003.json"), "utf8")];
+
+    fake.requests.length = 0;
+    await writeScript([THREE[0]!, { narration: "直した二枚目" }, THREE[2]!], FIRST_VOICE);
+    const second = await render(fake, ["--json"]);
+    expect(second.code, second.stderr).toBe(0);
+    expect(sequence(fake)).toEqual([`GET ${HEALTH_PATH}`, VOICES, SPEECH]);
+    expect(registered(fake.registrations()[0]!).voiceId).toBe(firstId);
+    expect(sentSpeech(fake.speech()[0]!).input).toBe("直した二枚目");
+    expect(second.stderr).not.toContain("登録できませんでした");
+    expect([await readFile(join(work, "audio", "001.json"), "utf8"), await readFile(join(work, "audio", "003.json"), "utf8")]).toEqual(before);
+
+    fake.requests.length = 0;
+    await writeScript([{ narration: "直した一枚目" }, { narration: "直した二枚目" }, THREE[2]!], FIRST_VOICE);
+    const third = await render(fake);
+    expect(third.code, third.stderr).toBe(0);
+    expect(sequence(fake).filter((p) => p !== `GET ${HEALTH_PATH}`)).toEqual([SPEECH, VOICES, SPEECH, SPEECH]);
+    const newId = registered(fake.registrations()[0]!).voiceId;
+    expect(newId).not.toBe(firstId);
+    expect(newId).toBe(idOf(await wavBytes("001.wav")));
+  });
+
+  test("TTS-095: true から false も false から true も、2・3枚目だけを作り直し、1枚目は作り直さない", async () => {
+    const fake = await first();
+    fake.requests.length = 0;
+    await writeScript(THREE, `${IRODORI_VOICE}  firstSlideAsReference: false\n`);
+    expect((await render(fake)).code).toBe(0);
+    expect(fake.speech().map((r) => sentSpeech(r).input)).toEqual(["二枚目の台本", "三枚目の台本"]);
+    expect(fake.speech().map((r) => sentSpeech(r).voice)).toEqual(["none", "none"]);
+    expect(fake.registrations()).toHaveLength(0);
+
+    await rm(join(work, "audio"), { recursive: true, force: true });
+    await writeScript(THREE);
+    expect((await render(fake)).code).toBe(0);
+    const original = await wavBytes("001.wav");
+    fake.requests.length = 0;
+    await writeScript(THREE, FIRST_VOICE);
+    const result = await render(fake);
+    expect(result.code, result.stderr).toBe(0);
+    expect(fake.speech().map((r) => sentSpeech(r).input)).toEqual(["二枚目の台本", "三枚目の台本"]);
+    expect(fake.registrations()).toHaveLength(1);
+    expect(registered(fake.registrations()[0]!).file.equals(original)).toBe(true);
+  });
+
+  test("TTS-096: 知らせる行がちょうど1行で upload・許可 を含まず、--json の標準出力は JSON 1つ", async () => {
+    const fake = await startDistinct();
+    await writeScript(THREE, FIRST_VOICE);
+    const json = await render(fake, ["--json"]);
+    expect(json.code, json.stderr).toBe(0);
+    parseSingleJson(json.stdout);
+    const id = registered(fake.registrations()[0]!).voiceId;
+    const expected = `1 枚目の音声を参照音声として登録します（ID: ${id}）。登録した声はサーバに残ります`;
+    expect(linesWith(json.stderr, FIRST_NOTICE)).toHaveLength(1);
+    expect(linesWith(json.stderr, expected)).toHaveLength(1);
+    expect(json.stderr.toLowerCase()).not.toContain("upload");
+    expect(json.stderr).not.toContain("許可");
+
+    await rm(join(work, "audio"), { recursive: true, force: true });
+    const plain = await render(fake);
+    expect(plain.code, plain.stderr).toBe(0);
+    expect(linesWith(plain.stderr, expected)).toHaveLength(1);
+    expect(linesWith(plain.stderr, FIRST_NOTICE)).toHaveLength(1);
+  });
+
+  test("TTS-097: 登録の 500・401 は tts-failed で基準の音声を残し残りを作らず、直すと続きを作り、503 は再試行する", async () => {
+    await writeScript(THREE, FIRST_VOICE);
+    const fake = await startDistinct();
+    const original = fake.voices;
+    fake.voices = () => ({ status: 500, json: { detail: "x" } });
+    const failed = await renderError(fake);
+    expect(failed.code).toBe(1);
+    expect(failed.json.error.code).toBe("tts-failed");
+    expect(failed.json.error.message).toContain("参照音声をサーバに登録できませんでした（HTTP 500）");
+    expect(fake.speech()).toHaveLength(1);
+    expect(await audioFiles()).toEqual(["001.json", "001.wav"]);
+
+    fake.voices = original;
+    fake.requests.length = 0;
+    const fixed = await render(fake);
+    expect(fixed.code, fixed.stderr).toBe(0);
+    expect(fake.speech()).toHaveLength(2);
+
+    await rm(join(work, "audio"), { recursive: true, force: true });
+    const auth = await startDistinct();
+    auth.voices = () => ({ status: 401, json: { detail: "no" } });
+    const denied = await renderError(auth);
+    expect(denied.json.error.code).toBe("tts-failed");
+    expect(denied.json.error.message).toContain("IRODORI_API_KEY を設定せずにサーバを起動してください");
+    expect(auth.speech()).toHaveLength(1);
+
+    await rm(join(work, "audio"), { recursive: true, force: true });
+    const busy = await startDistinct();
+    const base = busy.voices;
+    busy.voices = (request, index) => (index === 0 ? { status: 503, json: { detail: "busy" } } : base(request, index));
+    const retried = await render(busy);
+    expect(retried.code, retried.stderr).toBe(0);
+    expect(busy.registrations()).toHaveLength(2);
+    expect(linesWith(retried.stderr, "5秒待って再試行します（1/3）")).toHaveLength(1);
+    expect(linesWith(retried.stderr, FIRST_NOTICE)).toHaveLength(1);
+  });
+
+  test("TTS-098: 作るスライドが1つだけなら登録せず今の key、1枚目が skip なら基準は2枚目", async () => {
+    const only: SlideSpec[][] = [[{ narration: "一枚目の台本" }], [{ narration: "一枚目の台本" }, { narration: "二", skip: true }, { narration: "三", skip: true }]];
+    for (const slides of only) {
+      await rm(join(work, "audio"), { recursive: true, force: true });
+      const fake = await first(slides);
+      expect(fake.registrations()).toHaveLength(0);
+      const speech = fake.speech();
+      expect(speech).toHaveLength(1);
+      const body = sentSpeech(speech[0]!);
+      expect(body.voice).toBe("none");
+      expect(body.irodori).toEqual({ voice_caption: DEFAULT_VOICE_CAPTION, style_caption: DEFAULT_STYLE_CAPTION, seed: 42 });
+      expect((await readJson("001.json")).key).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, 42, "一枚目の台本"]));
+    }
+
+    await rm(join(work, "audio"), { recursive: true, force: true });
+    const fake = await first([{ narration: "一", skip: true }, { narration: "二枚目の台本" }, { narration: "三枚目の台本" }]);
+    expect(fake.registrations()).toHaveLength(1);
+    const bodies = fake.speech().map(sentSpeech);
+    expect(bodies).toHaveLength(2);
+    const wav = await wavBytes("002.wav");
+    const info = registered(fake.registrations()[0]!);
+    expect(info.file.equals(wav)).toBe(true);
+    expect(info.voiceId).toBe(idOf(wav));
+    expect(bodies[0]!.voice).toBe("none");
+    expect(bodies[1]!.voice).toBe(info.voiceId);
+    expect((await audioFiles()).filter((f) => f.startsWith("001"))).toEqual([]);
+  });
+
+  test("TTS-099: README.md に voice.firstSlideAsReference と、同じ行の re-synthesized・remain があり、禁じる語がない", async () => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    expect(readme).toContain("voice.firstSlideAsReference");
+    expect(readme.split("\n").some((l) => l.includes("voice.firstSlideAsReference") && l.includes("re-synthesized") && l.includes("remain"))).toBe(true);
+    for (const absent of ["google cloud", "oauth", "youtube-client.json", "quota", "upload"]) expect(readme.toLowerCase(), absent).not.toContain(absent);
+  });
+});

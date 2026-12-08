@@ -19,7 +19,8 @@ import { wavDuration } from "./wav.js";
  * API キーは扱わない（環境変数からも設定からも読まず、`Authorization` のヘッダーも付けない）。
  * 参照音声（`voice.reference`）があるときは、合成の前に `POST /v1/audio/voices` でサーバに登録し、登録した声で読み上げる。
  * 合成の要求には、シード（`irodori.seed`）を必ず入れる（1本の動画の中で声をそろえるため）。
- * 決定の経緯は docs/adr/2026-12-08-irodori-seed-fixed.md と docs/adr/2026-12-08-irodori-reference-voice.md。
+ * `voice.firstSlideAsReference` が `true` のときは、基準のスライドの音声を同じ口で登録し、残りのスライドをその声で読み上げる。
+ * 決定の経緯は docs/adr/2026-12-08-irodori-first-slide-reference.md と docs/adr/2026-12-08-irodori-reference-voice.md。
  */
 
 export const IRODORI_URL_ENV = "IRODORI_URL";
@@ -138,18 +139,36 @@ export function irodoriModel(voice: IrodoriVoice): string {
   return voice.model ?? IRODORI_DEFAULT_MODEL;
 }
 
-/** 手元から読んだ参照音声（docs/spec/tts.md の「参照音声」）。 */
-export interface IrodoriReference {
-  /** `voice.reference` に書かれたままのパス（知らせる行に使う。サーバには送らない）。 */
-  path: string;
-  /** ファイルの中身。 */
+/** サーバに登録する声の手本（参照音声のファイル、または基準のスライドの音声）。ID とキーの欄は中身だけで決まる。 */
+export interface IrodoriVoiceSample {
+  /** 音声の中身。 */
   bytes: Uint8Array;
   /** 中身の SHA-256（16進の小文字、64 桁）。音声のキーの参照音声の欄。 */
   sha256: string;
   /** 参照音声の ID（`banger2movie-<sha256 の先頭 16 文字>`）。サーバに登録する声の名前。 */
   voiceId: string;
-  /** サーバに送るファイル名（`reference<元の拡張子を小文字にしたもの>`）。元のファイル名とフォルダの名前は送らない。 */
+  /** サーバに送るファイル名（`reference<拡張子>`）。元のファイル名とフォルダの名前は送らない。 */
   filename: string;
+}
+
+/** 手元から読んだ参照音声（docs/spec/tts.md の「参照音声」）。`filename` の拡張子は、元の拡張子を小文字にしたもの。 */
+export interface IrodoriReference extends IrodoriVoiceSample {
+  /** `voice.reference` に書かれたままのパス（知らせる行に使う。サーバには送らない）。 */
+  path: string;
+}
+
+/** 音声の中身から、声の手本（ID・キーの欄）を決める。 */
+function voiceSample(bytes: Uint8Array, extension: string): IrodoriVoiceSample {
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  return { bytes, sha256, voiceId: `${IRODORI_VOICE_ID_PREFIX}${sha256.slice(0, VOICE_ID_HASH_LENGTH)}`, filename: `reference${extension}` };
+}
+
+/**
+ * 基準のスライドの `audio/<番号>.wav` の中身を、残りのスライドの声の手本にする（docs/spec/tts.md の「1 枚目の音声を参照音声にする」）。
+ * 同じ中身のファイルを `voice.reference` に指したときと同じ ID になる。
+ */
+export function irodoriBaseSample(wav: Uint8Array): IrodoriVoiceSample {
+  return voiceSample(wav, ".wav");
 }
 
 /**
@@ -166,51 +185,48 @@ export async function readIrodoriReference(voice: IrodoriVoice): Promise<Irodori
   } catch {
     throw new CliError("invalid-script", `voice.reference: ファイルがありません: ${path}`, ExitCode.failure);
   }
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  return {
-    path,
-    bytes,
-    sha256,
-    voiceId: `${IRODORI_VOICE_ID_PREFIX}${sha256.slice(0, VOICE_ID_HASH_LENGTH)}`,
-    filename: `reference${extname(absolutePath).toLowerCase()}`,
-  };
+  return { path, ...voiceSample(bytes, extname(absolutePath).toLowerCase()) };
 }
 
-/** 声の設定と、読んだ参照音声が食い違っていないかを確かめる（参照音声を読まずにキーや本文を作らないため）。 */
-function assertReferenceRead(voice: IrodoriVoice, reference: IrodoriReference | undefined): void {
-  if ((voice.reference === undefined) !== (reference === undefined)) {
-    throw new CliError("internal-error", "Irodori-TTS の参照音声が、声の設定と合いません", ExitCode.failure);
-  }
+/**
+ * 声の設定と、声の手本が食い違っていないかを確かめる（参照音声を読まずにキーや本文を作らないため）。
+ * 手本なしでよいのは `voice.reference` がないとき。手本があってよいのは、`voice.reference` があるときと、
+ * `voice.firstSlideAsReference` が `true` のとき（残りのスライド）。
+ */
+function assertSampleMatches(voice: IrodoriVoice, sample: IrodoriVoiceSample | undefined): void {
+  const expected = sample === undefined ? voice.reference === undefined : voice.reference !== undefined || voice.firstSlideAsReference;
+  if (!expected) throw new CliError("internal-error", "Irodori-TTS の参照音声が、声の設定と合いません", ExitCode.failure);
 }
 
 /**
  * 音声のキーの、台本の前までの値（エンジン・モデル・声の説明・話し方・参照音声の欄・速さ・シード）。
- * 参照音声の欄は、参照音声がなければ `""`、あれば中身の SHA-256。
- * 参照音声があるときの声の説明は `""`（`voice.voiceCaption` は書けない）。
+ * 参照音声の欄は、声の手本（`sample`。参照音声、または基準のスライドの音声）がなければ `""`、あれば中身の SHA-256。
+ * 声の手本があるときの声の説明は `""`（参照音声では `voice.voiceCaption` は書けず、基準のスライドの音声では残りのスライドに声の説明を送らない）。
  * シードは数のまま入る。シードのない並びで作ってある音声（シードを送らずに合成したもの）は、キーが合わずに作り直す。
  */
-export function irodoriKeyParts(voice: IrodoriVoice, reference?: IrodoriReference): unknown[] {
-  assertReferenceRead(voice, reference);
-  return [voice.engine, irodoriModel(voice), voice.voiceCaption, voice.styleCaption, reference?.sha256 ?? "", voice.speed, voice.seed];
+export function irodoriKeyParts(voice: IrodoriVoice, sample?: IrodoriVoiceSample): unknown[] {
+  assertSampleMatches(voice, sample);
+  const voiceCaption = sample === undefined ? voice.voiceCaption : "";
+  return [voice.engine, irodoriModel(voice), voiceCaption, voice.styleCaption, sample?.sha256 ?? "", voice.speed, voice.seed];
 }
 
 /**
  * `POST /v1/audio/speech` に送る本文。`input` は台本だけ。話し方なしのときは `irodori.style_caption` を入れない。
  * `irodori.seed` は、参照音声と話し方のあり・なしによらず必ず入れる（省くと、サーバが要求ごとに乱数のシードを選び、スライドごとに声が揺れる）。
- * 参照音声がないときは `voice` が `"none"` で、声の説明を `irodori.voice_caption` に入れる。
- * 参照音声があるときは `voice` が参照音声の ID で、`irodori.voice_caption` を入れない。
+ * 声の手本（`sample`）がないときは `voice` が `"none"` で、声の説明を `irodori.voice_caption` に入れる。
+ * 声の手本があるときは `voice` が参照音声の ID で、`irodori.voice_caption` を入れない。
  */
-export function irodoriRequestBody(text: string, voice: IrodoriVoice, reference?: IrodoriReference): unknown {
-  assertReferenceRead(voice, reference);
+export function irodoriRequestBody(text: string, voice: IrodoriVoice, sample?: IrodoriVoiceSample): unknown {
+  assertSampleMatches(voice, sample);
   const irodori = {
-    ...(reference === undefined ? { voice_caption: voice.voiceCaption } : {}),
+    ...(sample === undefined ? { voice_caption: voice.voiceCaption } : {}),
     ...(voice.styleCaption === "" ? {} : { style_caption: voice.styleCaption }),
     seed: voice.seed,
   };
   return {
     model: irodoriModel(voice),
     input: text,
-    voice: reference?.voiceId ?? "none",
+    voice: sample?.voiceId ?? "none",
     response_format: "wav",
     speed: voice.speed,
     irodori,
@@ -242,6 +258,11 @@ export interface IrodoriEngine extends TtsEngine {
    * 要求の直前に、知らせる行を1行だけ出す（再試行しても1行）。置き換え（`PUT`）・削除（`DELETE`）はしない。
    */
   registerReference(): Promise<void>;
+  /**
+   * 基準のスライドの音声を `POST /v1/audio/voices` でサーバに登録し、このあとの合成をその声で行う。
+   * 要求の直前に、知らせる行を1行だけ出す（再試行しても1行）。登録に失敗したら、このあとの合成の声は変えない。
+   */
+  useBaseAudio(wav: Uint8Array): Promise<void>;
   /** サーバへの接続を閉じる。進行中の要求の応答は待たない。 */
   close(): Promise<void>;
 }
@@ -257,7 +278,7 @@ export async function openIrodoriEngine(
   context: EngineContext,
   timeouts: Pick<IrodoriOptions, "healthTimeoutMs" | "registerTimeoutMs"> = {},
 ): Promise<TtsEngine> {
-  assertReferenceRead(voice, context.reference);
+  assertSampleMatches(voice, context.reference);
   const engine = createIrodoriEngine({
     url: await resolveIrodoriUrl(context.env),
     msPerSecond: retryMsPerSecond(context.env, IRODORI_RETRY_WAIT_MS_ENV),
@@ -279,6 +300,8 @@ export async function openIrodoriEngine(
 
 export function createIrodoriEngine(options: IrodoriOptions): IrodoriEngine {
   const { url, reference } = options;
+  /** 合成に使う声の手本。参照音声、または登録を終えた基準のスライドの音声。 */
+  let sample: IrodoriVoiceSample | undefined = reference;
   const msPerSecond = options.msPerSecond ?? DEFAULT_MS_PER_SECOND;
   const timeoutMs = options.timeoutMs ?? IRODORI_SYNTHESIS_TIMEOUT_MS;
   const healthTimeoutMs = options.healthTimeoutMs ?? IRODORI_HEALTH_TIMEOUT_MS;
@@ -327,6 +350,18 @@ export function createIrodoriEngine(options: IrodoriOptions): IrodoriEngine {
     }
   }
 
+  /** 声の手本を `POST /v1/audio/voices` で登録する。409（同じ ID の声がすでにある）は成功。置き換え・削除はしない。 */
+  async function register(voice: IrodoriVoiceSample): Promise<void> {
+    const file = new Blob([voice.bytes]);
+    await request(() => {
+      // 本文の部分は voice_id と file の2つだけ。
+      const form = new FormData();
+      form.append("voice_id", voice.voiceId);
+      form.append("file", file, voice.filename);
+      return attempt(IRODORI_VOICES_PATH, { body: form }, registerTarget).then(alreadyRegisteredIsOk);
+    }, registerFailure);
+  }
+
   return {
     async health(): Promise<void> {
       const { ok, status } = await send(IRODORI_HEALTH_PATH, {}, healthTarget, async (response) => {
@@ -339,18 +374,17 @@ export function createIrodoriEngine(options: IrodoriOptions): IrodoriEngine {
     async registerReference(): Promise<void> {
       if (reference === undefined) return;
       options.stderr(`参照音声を使います: ${reference.path}。本人の許可がある声だけを使ってください\n`);
-      const file = new Blob([reference.bytes]);
-      await request(() => {
-        // 本文の部分は voice_id と file の2つだけ。
-        const form = new FormData();
-        form.append("voice_id", reference.voiceId);
-        form.append("file", file, reference.filename);
-        return attempt(IRODORI_VOICES_PATH, { body: form }, registerTarget).then(alreadyRegisteredIsOk);
-      }, registerFailure);
+      await register(reference);
+    },
+    async useBaseAudio(wav: Uint8Array): Promise<void> {
+      const base = irodoriBaseSample(wav);
+      options.stderr(`1 枚目の音声を参照音声として登録します（ID: ${base.voiceId}）。登録した声はサーバに残ります\n`);
+      await register(base);
+      sample = base;
     },
     async synthesize(text: string, voice: Voice, slide: number): Promise<Speech> {
       if (voice.engine !== "irodori") throw new CliError("internal-error", `Irodori-TTS で読めない声の設定: ${voice.engine}`, ExitCode.failure);
-      const body = JSON.stringify(irodoriRequestBody(text, voice, reference));
+      const body = JSON.stringify(irodoriRequestBody(text, voice, sample));
       const target: RequestTarget = { label: `スライド ${slide} の合成`, timeoutMs, extendable: true };
       const wav = await request(
         () => attempt(IRODORI_SPEECH_PATH, { headers: { "content-type": "application/json" }, body }, target),

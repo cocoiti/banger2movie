@@ -133,11 +133,12 @@ slides:
       styleCaption: "穏やかに、はっきりと話す",
       reference: undefined,
       seed: 42,
+      firstSlideAsReference: false,
     });
     const full = `voice:\n  engine: irodori\n  speed: 1.2\n  model: m-script\n  voiceCaption: " 低めの男性の声 "\n  styleCaption: 明るく\n`;
     const result = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}${full}`), dir);
     expect(result.errors).toEqual([]);
-    expect(result.script?.voice).toEqual({ engine: "irodori", speed: 1.2, model: "m-script", voiceCaption: " 低めの男性の声 ", styleCaption: "明るく", reference: undefined, seed: 42 });
+    expect(result.script?.voice).toEqual({ engine: "irodori", speed: 1.2, model: "m-script", voiceCaption: " 低めの男性の声 ", styleCaption: "明るく", reference: undefined, seed: 42, firstSlideAsReference: false });
   });
 
   test("irodori のシードは 0 以上 2147483647 以下の整数を読み、参照音声と併せても書ける", async () => {
@@ -150,6 +151,47 @@ slides:
     const referenced = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n  reference: me.wav\n  seed: 7\n`), dir);
     expect(referenced.errors).toEqual([]);
     expect(referenced.script?.voice).toMatchObject({ seed: 7, voiceCaption: "" });
+  });
+
+  test("irodori の firstSlideAsReference は真偽値を読み、省くと false で、声の説明・話し方・シードと併せて書ける", async () => {
+    const irodori = (extra: string) => validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n${extra}`), dir);
+    for (const value of [true, false]) {
+      const result = await irodori(`  firstSlideAsReference: ${value}\n`);
+      expect(result.errors).toEqual([]);
+      expect(result.script?.voice).toMatchObject({ firstSlideAsReference: value, reference: undefined });
+    }
+    const full = await irodori("  firstSlideAsReference: true\n  voiceCaption: 低めの男性の声\n  styleCaption: 明るく\n  seed: 7\n");
+    expect(full.errors).toEqual([]);
+    expect(full.script?.voice).toMatchObject({ firstSlideAsReference: true, voiceCaption: "低めの男性の声", styleCaption: "明るく", seed: 7 });
+  });
+
+  test("firstSlideAsReference が true のときだけ参照音声と併せて書けず、false のときと型の誤りのときは併せた誤りにしない", async () => {
+    await writeFile(join(dir, "me.wav"), "x");
+    const withReference = (value: string, extra = "") =>
+      validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n  reference: me.wav\n  firstSlideAsReference: ${value}\n${extra}`), dir);
+    expect((await withReference("true")).errors).toEqual([
+      { path: "voice.firstSlideAsReference", message: "voice.reference と併せては指定できません" },
+    ]);
+    const off = await withReference("false");
+    expect(off.errors).toEqual([]);
+    expect(off.script?.voice).toMatchObject({ firstSlideAsReference: false, reference: { path: "me.wav" } });
+    expect((await withReference('"a"')).errors).toEqual([
+      { path: "voice.firstSlideAsReference", message: 'true か false にしてください（"a"）' },
+    ]);
+    // 参照音声と声の説明を併せた誤りは、これとは別に報告する。
+    expect((await withReference("true", "  voiceCaption: 低め\n")).errors).toEqual([
+      { path: "voice.reference", message: "voice.voiceCaption と併せては指定できません" },
+      { path: "voice.firstSlideAsReference", message: "voice.reference と併せては指定できません" },
+    ]);
+    // 参照音声そのものの誤り（ファイルがない）とも別に報告する。
+    const missing = await validateScript(
+      script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n  reference: none.wav\n  firstSlideAsReference: true\n`),
+      dir,
+    );
+    expect(missing.errors).toEqual([
+      { path: "voice.reference", message: "ファイルがありません: none.wav" },
+      { path: "voice.firstSlideAsReference", message: "voice.reference と併せては指定できません" },
+    ]);
   });
 
   test("エンジンが分からないときは、シードの型と範囲だけを確かめる", async () => {
@@ -178,6 +220,7 @@ slides:
       styleCaption: "穏やかに、はっきりと話す",
       reference: { path: "ref/me.wav", absolutePath: join(dir, "ref", "me.wav") },
       seed: 42,
+      firstSlideAsReference: false,
     });
     const styled = await validateScript(referenceScript("ref/../ref/me.wav", "  styleCaption: 明るく\n"), dir);
     expect(styled.errors).toEqual([]);
@@ -422,6 +465,13 @@ slides:
     ["voice:\n  seed: 1\n", "voice.seed", "voicevox では指定できません"],
     ["voice:\n  engine: voicevox\n  seed: a\n", "voice.seed", "voicevox では指定できません"],
     ["voice:\n  engine: gemini\n  seed: -1\n", "voice.seed", "gemini では指定できません"],
+    ["voice:\n  engine: irodori\n  firstSlideAsReference: \"a\"\n", "voice.firstSlideAsReference", 'true か false にしてください（"a"）'],
+    ["voice:\n  engine: irodori\n  firstSlideAsReference: 1\n", "voice.firstSlideAsReference", "true か false にしてください（1）"],
+    ["voice:\n  engine: irodori\n  firstSlideAsReference:\n", "voice.firstSlideAsReference", "true か false にしてください（null）"],
+    ["voice:\n  firstSlideAsReference: true\n", "voice.firstSlideAsReference", "voicevox では指定できません"],
+    ["voice:\n  engine: voicevox\n  firstSlideAsReference: a\n", "voice.firstSlideAsReference", "voicevox では指定できません"],
+    ["voice:\n  engine: gemini\n  firstSlideAsReference: true\n", "voice.firstSlideAsReference", "gemini では指定できません"],
+    ["voice:\n  engine: gemini\n  firstSlideAsReference: a\n", "voice.firstSlideAsReference", "gemini では指定できません"],
     ["voice:\n  speaker: \" \"\n", "voice.speaker", '空でない文字列にしてください（" "）'],
     ["voice:\n  style: 1\n", "voice.style", "空でない文字列にしてください（1）"],
     ["voice:\n  pitch: 1\n", "voice.pitch", "知らない項目です"],

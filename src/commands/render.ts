@@ -9,6 +9,7 @@ import {
   formatSpeakers,
   openEngine,
   readVoiceReference,
+  restVoiceKeyParts,
   SpeakerNotFoundError,
   voiceKeyParts,
   type TtsEngine,
@@ -52,6 +53,7 @@ export const renderCommand: Command = {
         workDir,
         script,
         voiceKey: await voiceKeyParts(script.voice, io.env, reference),
+        restVoiceKey: restVoiceKeyParts(script.voice),
         openEngine: (): Promise<TtsEngine> => openEngine(script.voice, { env: io.env, stderr: (text) => io.stderr(text), reference }),
         signal,
         onSlide: (slide) => {

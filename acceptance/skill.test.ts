@@ -208,6 +208,18 @@ describe("skill install の Irodori-TTS の選び方と台本の書き方", () =
   });
 });
 
+describe("skill install の firstSlideAsReference", () => {
+  test("SKILL-025: voice.firstSlideAsReference を seed を変えてもそろわないときに提案し、了承・サーバに残・作り直を書き、人が言い出していないのに true にせず、upload がない", async () => {
+    const text = await installedSkill();
+    expect(text).toContain("voice.firstSlideAsReference");
+    expect(text.split("\n").some((line) => line.includes("voice.firstSlideAsReference") && line.includes("true") && line.includes("了承"))).toBe(true);
+    expect(text.indexOf("voice.firstSlideAsReference")).toBeGreaterThan(text.indexOf("`voice.seed`"));
+    for (const part of ["了承", "サーバに残", "作り直"]) expect(text, part).toContain(part);
+    expect(text).toMatch(/voice\.firstSlideAsReference[^\n]*(言い出していない|人が言い出)|(言い出していない|人が言い出)[^\n]*voice\.firstSlideAsReference/);
+    expect(text).not.toContain("upload");
+  });
+});
+
 describe("skill install の gemini の声の揺れ", () => {
   test("SKILL-024: gemini では声が揺れうること・指示を長く書かないこと・声が変わると言われたら voicevox か irodori を提案することが書かれ、<指示>: <台本> と upload がない", async () => {
     const text = await installedSkill();

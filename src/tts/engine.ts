@@ -1,7 +1,14 @@
 import { CliError, ExitCode } from "../errors.js";
 import type { GeminiVoice, Voice, VoicevoxVoice } from "../script.js";
 import { GEMINI_CREDIT, geminiKeyParts, openGeminiEngine } from "./gemini.js";
-import { IRODORI_CREDIT, irodoriKeyParts, openIrodoriEngine, readIrodoriReference, type IrodoriReference } from "./irodori.js";
+import {
+  IRODORI_CREDIT,
+  irodoriBaseSample,
+  irodoriKeyParts,
+  openIrodoriEngine,
+  readIrodoriReference,
+  type IrodoriReference,
+} from "./irodori.js";
 import { createVoicevoxEngine, resolveVoicevoxUrl, voicevoxCredit } from "./voicevox.js";
 
 /**
@@ -30,6 +37,11 @@ export interface TtsEngine {
   synthesize(text: string, voice: Voice, slide: number): Promise<Speech>;
   /** 話者とスタイルの一覧。 */
   speakers(): Promise<Speaker[]>;
+  /**
+   * 基準のスライドの音声（WAV のバイト列）をエンジンに登録し、このあとの合成をその声で行う
+   * （基準のスライドの音声を声の手本にできるエンジンだけが持つ。Irodori-TTS）。
+   */
+  useBaseAudio?(wav: Uint8Array): Promise<void>;
   /** エンジンへの接続を閉じる（つないだままの接続を持つエンジンだけが持つ。Irodori-TTS）。使い終えたら1回だけ呼ぶ。 */
   close?(): Promise<void>;
 }
@@ -91,6 +103,15 @@ export async function voiceKeyParts(voice: Voice, env: NodeJS.ProcessEnv, refere
   }
 }
 
+/**
+ * 基準のスライドの音声を残りのスライドの声の手本にするとき（Irodori-TTS で `voice.firstSlideAsReference` が `true`）だけ、
+ * 基準のスライドの WAV の中身から残りのスライドのキー（台本の前までの値）を決める関数を返す。ほかは undefined。
+ */
+export function restVoiceKeyParts(voice: Voice): ((baseWav: Uint8Array) => unknown[]) | undefined {
+  if (voice.engine !== "irodori" || !voice.firstSlideAsReference) return undefined;
+  return (baseWav) => irodoriKeyParts(voice, irodoriBaseSample(baseWav));
+}
+
 /** 説明欄に入れるクレジットの文言。エンジンを開かずに決まる。 */
 export function engineCredit(voice: Voice): string {
   switch (voice.engine) {
@@ -106,7 +127,8 @@ export function engineCredit(voice: Voice): string {
 /**
  * `voice.engine` のエンジンを開く。VOICEVOX は開くだけではつながない。
  * Gemini は開くときに API キーと声の名前を確かめる（どちらも API に要求する前）。
- * Irodori-TTS は開くときに、サーバにつながるかを `GET /health` で1回だけ確かめ、参照音声があれば続けて1回だけ登録する。
+ * Irodori-TTS は開くときに、サーバにつながるかを `GET /health` で1回だけ確かめ、参照音声があれば続けて1回だけ登録する
+ * （基準のスライドの音声は、ここでは登録しない。音声を作る途中で `useBaseAudio` で登録する）。
  */
 export async function openEngine(voice: Voice, context: EngineContext): Promise<TtsEngine> {
   switch (voice.engine) {
