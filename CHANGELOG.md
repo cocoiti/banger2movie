@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `render` (Gemini): on a requests-per-minute rate limit (HTTP 429), `render` now waits for the time Google asks for plus one second (61 seconds when none is given) and continues, up to three times, printing `Gemini の 1 分あたりの要求数の上限に達しました。<秒>秒待って続けます（<回数>/3）` to standard error. The daily limit (a `quotaId` with `PerDay`, or a wait longer than 65 seconds) stops at once with `tts-quota-exceeded`, and the message says that today's free tier is used up, the local time from which to run again, and that the next `render` continues from the slides already made. Retries on 500 and 503 are unchanged.
 
+- Dependencies: `undici` is now a dependency (used for the Irodori-TTS requests). When you update a clone, run `npm ci` before `npm run build`, or the build fails with `Cannot find module`.
+
 - `render` (Irodori-TTS): the voice could differ from slide to slide, because the server picked a new random seed for each request. `render` now sends the same seed with every slide (`voice.seed` in `script.yaml`, an integer from 0 to 2147483647, default `42`). The seed is now part of the audio cache key, so Irodori-TTS audio made before this change is re-synthesized once on the next `render`, and changing `voice.seed` re-synthesizes all slides. VOICEVOX and Gemini audio is not affected.
 
 ### Fixed

@@ -662,6 +662,31 @@ describe("README の Gemini の無料枠の目安", () => {
   });
 });
 
+describe("Gemini の声のそろい方", () => {
+  test("TTS-085: README.md の Gemini の説明に、声がスライドごとに揺れうること・seed が見つからなかったこと・指示を短くすること・voicevox と irodori・audio/ が書かれ、禁じる語がない", async () => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    for (const part of ["vary", "seed", "2026-12-08", "voice.instruction", "short", "voicevox", "irodori", "audio/"]) expect(readme, part).toContain(part);
+    expect(readme).toMatch(/can vary from slide to slide[^\n]*2026-12-08[^\n]*`seed`/);
+    expect(readme).toMatch(/`voice\.instruction`[^\n]*short phrase[^\n]*`voicevox`[^\n]*`irodori`[^\n]*`audio\/`/);
+    for (const word of ["google cloud", "oauth", "youtube-client.json", "quota", "upload"]) expect(readme.toLowerCase(), word).not.toContain(word);
+  });
+
+  test("TTS-086: 2枚の render で、模した Gemini に届く本文のどの階層にも seed・temperature・previous_interaction_id がなく、generation_config のキーは speech_config だけ", async () => {
+    const fake = await startFake();
+    await writeScript(twoSlides, "voice:\n  engine: gemini\n  speaker: Puck\n  instruction: 明るく\n");
+    const result = await render(fake);
+    expect(result.code, result.stderr).toBe(0);
+    expect(fake.requests).toHaveLength(2);
+    const keys = (value: unknown): string[] =>
+      Array.isArray(value) ? value.flatMap(keys) : value !== null && typeof value === "object" ? Object.entries(value).flatMap(([k, v]) => [k, ...keys(v)]) : [];
+    for (const request of fake.requests) {
+      const found = keys(JSON.parse(request.body));
+      for (const key of ["seed", "temperature", "previous_interaction_id"]) expect(found, key).not.toContain(key);
+      expect(Object.keys(sentBody(request).generation_config ?? {})).toEqual(["speech_config"]);
+    }
+  });
+});
+
 describe("動画の説明欄と確認の順", () => {
   const credit = "読み上げ: Google Gemini TTS";
 

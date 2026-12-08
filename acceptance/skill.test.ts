@@ -208,6 +208,17 @@ describe("skill install の Irodori-TTS の選び方と台本の書き方", () =
   });
 });
 
+describe("skill install の gemini の声の揺れ", () => {
+  test("SKILL-024: gemini では声が揺れうること・指示を長く書かないこと・声が変わると言われたら voicevox か irodori を提案することが書かれ、<指示>: <台本> と upload がない", async () => {
+    const text = await installedSkill();
+    expect(text).toMatch(/`gemini`[^\n]*声[^\n]*揺れうる/);
+    expect(text).toMatch(/指示は長く書かない/);
+    expect(text).toMatch(/途中で声が変わる[^\n]*`voicevox`[^\n]*`irodori`[^\n]*提案/);
+    expect(text).not.toContain("<指示>: <台本>");
+    expect(text).not.toContain("upload");
+  });
+});
+
 describe("skill uninstall", () => {
   test("SKILL-005: 入れたあと外すと、スキルのフォルダがなくなる", async () => {
     await installedSkill();
