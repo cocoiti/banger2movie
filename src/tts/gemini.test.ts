@@ -22,7 +22,7 @@ import {
   resolveGeminiOrigin,
   retryMsPerSecond,
 } from "./gemini.js";
-import { audioResponse, DUMMY_GEMINI_KEY, INTERACTIONS_PATH, sendJson, sentContent, silentPcm, startFakeGemini, type FakeGemini } from "./test-gemini.js";
+import { audioResponse, DUMMY_GEMINI_KEY, INTERACTIONS_PATH, quotaBody, sendJson, sentContent, silentPcm, startFakeGemini, type FakeGemini } from "./test-gemini.js";
 import { makeWav } from "./test-wav.js";
 import { wavDuration } from "./wav.js";
 
@@ -40,13 +40,14 @@ afterEach(async () => {
   await fake.close();
 });
 
-function engine(options: { model?: string; timeoutMs?: number; origin?: string } = {}) {
+function engine(options: { model?: string; timeoutMs?: number; origin?: string; now?: () => Date } = {}) {
   return createGeminiEngine({
     origin: options.origin ?? fake.url,
     model: options.model ?? "m-test",
     apiKey: DUMMY_GEMINI_KEY,
     msPerSecond: 1,
     timeoutMs: options.timeoutMs,
+    now: options.now,
     stderr: (text) => {
       stderr += text;
     },
@@ -269,6 +270,48 @@ describe("createGeminiEngine", () => {
     await errorOf(engine().synthesize("a", voice, 1));
     expect(stderrLines()[0]).toBe("Gemini の 1 分あたりの要求数の上限に達しました。65秒待って続けます（1/3）");
     expect(fake.requests).toHaveLength(4);
+  });
+
+  test("日の上限（quotaId に PerDay）は待ちが短くても1回で止め、回数と再開できる手元の時刻を文言に入れる", async () => {
+    const DAILY = "GenerateRequestsPerDayPerProjectPerModel-FreeTier";
+    // 手元の時刻で 2026-12-08 10:00:30。
+    const now = (): Date => new Date(2026, 11, 8, 10, 0, 30);
+    const tail = " 以降にもう一度実行してください。作り終えたスライドの音声は残るので、次は続きから作れます（HTTP 429）";
+    const cases: { body: unknown; headers?: Record<string, string>; message: string }[] = [
+      // 19074 秒 = 5 時間 17 分 54 秒。10:00:30 に足すと 15:18:24 で、分に切り上げて 15:19。
+      { body: quotaBody(DAILY, "10", "19074s"), message: `今日の Gemini の無料枠（1 日 10 回）を使い切りました。2026-12-08 15:19${tail}` },
+      { body: quotaBody(DAILY, 10, "5s"), message: `今日の Gemini の無料枠（1 日 10 回）を使い切りました。2026-12-08 10:01${tail}` },
+      { body: quotaBody(DAILY, undefined, "30s"), message: `今日の Gemini の無料枠を使い切りました。2026-12-08 10:01${tail}` },
+      { body: quotaBody(DAILY, "ten", "30s"), message: `今日の Gemini の無料枠を使い切りました。2026-12-08 10:01${tail}` },
+      { body: quotaBody(DAILY, "10"), message: `今日の Gemini の無料枠（1 日 10 回）を使い切りました。明日（太平洋時間の 0 時）${tail}` },
+      { body: quotaBody(DAILY, "10", "0s"), message: `今日の Gemini の無料枠（1 日 10 回）を使い切りました。明日（太平洋時間の 0 時）${tail}` },
+      // Retry-After を retryDelay より先に使う。50400 秒 = 14 時間で、日をまたぐ。
+      { body: quotaBody(DAILY, "10", "5s"), headers: { "retry-after": "50400" }, message: `今日の Gemini の無料枠（1 日 10 回）を使い切りました。2026-12-09 00:01${tail}` },
+      // quotaId がなくても、65 秒を超える待ちは日の上限として扱う。
+      { body: retryInfo("300s"), message: `今日の Gemini の無料枠を使い切りました。2026-12-08 10:06${tail}` },
+      // 1 分あたりの quotaId の quotaValue は回数に使わない。
+      { body: quotaBody("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "3", "300s"), message: `今日の Gemini の無料枠を使い切りました。2026-12-08 10:06${tail}` },
+    ];
+    for (const [index, { body, headers, message }] of cases.entries()) {
+      stderr = "";
+      fake.requests.length = 0;
+      always(429, body, headers);
+      const error = await errorOf(engine({ now }).synthesize("a", voice, 1));
+      expect(error.code, String(index)).toBe("tts-quota-exceeded");
+      expect(error.message, String(index)).toBe(message);
+      expect(fake.requests, String(index)).toHaveLength(1);
+      expect(stderr, String(index)).toBe("");
+    }
+  });
+
+  test("1 分あたりの quotaId（PerDay を含まない）で待ちが短ければ、待って続ける", async () => {
+    fake.respond = (res, index) =>
+      index === 0
+        ? sendJson(res, 429, quotaBody("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "3", "20s"))
+        : res.setHeader("content-type", "application/json").end(audioResponse(silentPcm(1).toString("base64")));
+    await engine().synthesize("a", voice, 1);
+    expect(stderrLines()).toEqual(["Gemini の 1 分あたりの要求数の上限に達しました。21秒待って続けます（1/3）"]);
+    expect(fake.requests).toHaveLength(2);
   });
 
   test("429 が続けば4回で止めて tts-quota-exceeded。429 の待ちは 500・503 の合計の上限に足さない", async () => {

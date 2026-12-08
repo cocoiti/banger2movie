@@ -103,6 +103,7 @@
 - 429（1 分あたりの要求数の上限が主なので、待って続ける）:
   - 待ちの秒数は、応答の `Retry-After`（整数の秒。日時の形は使わない）があればその値、なければ本文の `error.details` の `google.rpc.RetryInfo` の `retryDelay`（`^\d+(\.\d+)?s$` の形だけを読み、小数は切り上げる。例 `30s`）、どちらもない・読めない・0 以下のときは 60 秒。そのうえで 1 秒を足す（例: `retryDelay: 5s` なら 6 秒、どちらもなければ 61 秒、`Retry-After: 10` と `retryDelay: 30s` の両方があれば 11 秒）。
   - 1 回の待ちの上限は 65 秒（1 秒を足したあとの値で比べる）。上限を超えるとき（例 `retryDelay: 300s`。1 日の枠などで、待っても続かない）は、待たずにそこで止める。`retryDelay: 64s` は 65 秒待って続け、`retryDelay: 65s` は待たずに止める。
+  - 日の上限: 本文の `error.details` の `google.rpc.QuotaFailure` の `violations[]` に、`quotaId` が `PerDay` を含むもの（例 `GenerateRequestsPerDayPerProjectPerModel-FreeTier`）があるとき、または上の「1 回の待ちの上限」を超えるときは、日の上限として扱い、待たずにそこで止める（`待って続けます` の行は出さない）。`quotaId` が `PerDay` を含むときは、待ちの秒数が短くても止める。
   - 待つ前に、標準エラーに `Gemini の 1 分あたりの要求数の上限に達しました。<秒>秒待って続けます（<回数>/3）` を1回ごとに1行出す（`--json` のときも出す。標準出力は JSON 1つだけのまま）。`<秒>` は 1 秒を足したあとの値。
 - 500・503:
   - 待ちは、再試行の 1・2・3 回目でそれぞれ 2・4・8 秒。応答に `Retry-After`（整数の秒。日時の形は使わない）か、本文の `error.details` の `google.rpc.RetryInfo` の `retryDelay`（例 `30s`）があれば、その秒数（60 秒を上限に切り詰める）を使う。
@@ -110,7 +111,11 @@
   - 再試行の前に、標準エラーに `Gemini が混み合っています。<秒>秒待って再試行します（<回数>/3）` を1回ごとに1行出す（`--json` のときも出す）。
 - どちらの行の `<回数>` も、共通で数えた再試行の回数（1〜3）。
 - 環境変数 `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS`（正の整数。既定 1000）を「1 秒に当たるミリ秒」とし、429 と 500・503 の実際に待つ時間に掛ける。標準エラーに出す秒数と、上限との比較は、掛ける前の秒で行う。
-- 再試行をやめたとき（3 回の再試行を使い切った、または上限で待たずに止めた）の誤りは、最後の応答の状態コードで決める。429 なら終了コード 1、`error.code` が `tts-quota-exceeded`、`error.message` が `Gemini の割り当て（クォータ）を超えました。しばらく待つか、Google AI Studio で利用の枠を確かめてください（HTTP 429）`。500・503 なら `tts-failed` で、`error.message` に状態コードを入れる。
+- 日の上限で止めたときは、終了コード 1、`error.code` が `tts-quota-exceeded`、`error.message` が `今日の Gemini の無料枠（1 日 <回数> 回）を使い切りました。<再開できる時刻> 以降にもう一度実行してください。作り終えたスライドの音声は残るので、次は続きから作れます（HTTP 429）`。
+  - `<回数>` は、`quotaId` が `PerDay` を含む最初の violation の `quotaValue`（数字だけの文字列か正の整数。例 `10`）。読めなければ `（1 日 <回数> 回）` を省く。
+  - `<再開できる時刻>` は、今の時刻に待ちの指定（`Retry-After`、なければ `retryDelay`。小数は切り上げ、1 秒は足さない）を足した手元の時刻の `YYYY-MM-DD HH:MM`（秒は分に切り上げる）。待ちの指定がない・読めない・0 以下のときは `明日（太平洋時間の 0 時）`。
+  - それまでに作り終えたスライドの音声は「音声のキャッシュ」のとおり残り、次の `render` は続きから作る。
+- 再試行をやめたとき（3 回の再試行を使い切った、または 500・503 の合計の上限で待たずに止めた）の誤りは、最後の応答の状態コードで決める。429 なら終了コード 1、`error.code` が `tts-quota-exceeded`、`error.message` が `Gemini の割り当て（クォータ）を超えました。しばらく待つか、Google AI Studio で利用の枠を確かめてください（HTTP 429）`。500・503 なら `tts-failed` で、`error.message` に状態コードを入れる。
 
 #### 誤りの形
 
@@ -131,6 +136,7 @@
   - `voice.instruction` は話し方の短い指示で、台本には混ざらず、読み上げられないこと（`not read aloud`）。多くの場合は指示なしで足りること。例 `落ち着いた、聞き取りやすい声で`。
   - 指示か速さを使って、話し方を台本と分けて送る前の版で作った音声は、次の `render` で作り直されること（`re-synthesized`）。
   - 無料枠などで 1 分あたりの要求数の上限（`rate limit`）に達したときは、1 分ほど待って（`wait`）続け、待ちの行が標準エラーに出ること。
+  - 無料枠は 1 日 1 モデル 10 回（`10 requests per day`。2026-12-08 時点で、変わりうる）で、1 枚 1 回なので 10 枚の資料なら 1 日 1 本が目安であること。日の上限（`daily limit`）では止まり、次の日に続きから作れること。
 - スキル（`SKILL.md`）に書くことは [skill.md](skill.md) の「スキルの中身」。
 
 ### 音声のキャッシュ
@@ -200,3 +206,5 @@
 - **TTS-048**: `voice.engine: gemini` で一度 `render` した作業フォルダで2枚目の台本を直し、模した Gemini が `retryDelay: 1s` つきの 429 を返し続けるとき（`BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1`）、要求がちょうど4回で止まり、標準エラーの `待って続けます` の行が `（1/3）`・`（2/3）`・`（3/3）` の3行で、終了コード 1、`error.code` が `tts-quota-exceeded` になり、`error.message` に `429` が入り、`audio/` に `001`・`002` の `.wav` と `.json` 以外のファイルが残らず、`audio/002.json` の `key` が前のままになる
 - **TTS-049**: `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1` で、模した Gemini が 503 と `Retry-After: 120` を返し続けるとき、標準エラーの `Gemini が混み合っています。` の行の秒数がどれも 60 以下で、合計も 60 以下になり、`error.code` が `tts-failed` になる。模した Gemini が1回目に 429（`retryDelay: 1s`）、2〜4回目に 500 を返すときは、要求が4回で、標準エラーの待ちの行は1行目が `上限に達しました。2秒待って続けます（1/3）` を含み、2・3行目が `混み合っています。` を含んでそれぞれ `（2/3）`・`（3/3）` で終わり、`error.code` が `tts-failed` で `error.message` に `500` が入る
 - **TTS-050**: リポジトリの `README.md` に、`voice.instruction`、`not read aloud`、例 `落ち着いた、聞き取りやすい声で`、`re-synthesized`、`rate limit`、`wait` の文字列がある（指示が読み上げられないこと、指示か速さを使って作った音声が次の `render` で作り直されること、1 分あたりの要求数の上限では待って続けることの説明として）
+- **TTS-051**: 3枚の台本で、模した Gemini が1・2回目に成功、3回目から 429 と `google.rpc.QuotaFailure`（`violations[0]` の `quotaId` が `GenerateRequestsPerDayPerProjectPerModel-FreeTier`、`quotaValue` が `10`）と `RetryInfo` の `retryDelay: 19074s` を返すとき、`--json` 付きの `render` は要求が3回で止まり、終了コード 1、`error.code` が `tts-quota-exceeded`、標準エラーに `待って続けます` の行が出ず、`error.message` が `今日の Gemini の無料枠（1 日 10 回）を使い切りました。` で始まり、続く `YYYY-MM-DD HH:MM` が実行の前後の時刻に 19074 秒を足した手元の時刻の範囲（分に切り上げ）に入り、`続きから作れます` と `HTTP 429` を含む。`audio/` に `001`・`002` の `.wav` と `.json` が残り、模した Gemini を成功に戻してもう一度 `render` すると要求が1回だけ増えて終了コード 0 になる。同じ `quotaId` で `quotaValue` がなく `retryDelay: 5s` のときは、要求1回で止まり、`error.message` が `今日の Gemini の無料枠を使い切りました。` で始まる。同じ `quotaId` で `RetryInfo` も `Retry-After` もないときは、`error.message` が `明日（太平洋時間の 0 時） 以降にもう一度実行してください` を含む
+- **TTS-052**: リポジトリの `README.md` の Gemini の読み上げの説明に、`10 requests per day`、`2026-12-08`、`daily limit` の文字列がある（無料枠の目安と、日の上限では止まり次の日に続きから作れることの説明として）

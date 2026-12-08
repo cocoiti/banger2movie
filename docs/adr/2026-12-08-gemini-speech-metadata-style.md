@@ -18,7 +18,7 @@ related: [docs/spec/tts.md, docs/spec/skill.md, docs/spec/script.md, docs/spec/c
 - 呼び先を Interactions API（`POST <origin>/v1beta/interactions`）にする。モデルは URL でなく本文の `model`、声は `generation_config.speech_config[0].voice`、`response_format` は `{"type": "audio"}`（`mime_type` と `stream` は付けない）。音声は `steps[]` の `model_output` の最後の音声を読み、先頭が `RIFF` ならそのまま、ほかは PCM として WAV のヘッダーを付ける。
 - 指示（`voice.instruction`、書かれたまま）と速さの句（`Speak at about <speed>x the normal speed`）は台本に混ぜず、`annotations` の `speech_metadata.style` にだけ入れる。style が空なら `annotations` を付けない。
 - 音声のキーには、style が空でないときだけ、台本の直前に送る形の版 `speech-metadata-v1` を足す。前の送り方で指示か速さを使った音声（指示が読み上げられている）だけを作り直させるため。
-- 429 は、`Retry-After`、なければ `RetryInfo` の `retryDelay`、どちらもなければ 60 秒に 1 秒を足して待ち、続ける。1 回の待ちが 65 秒を超えるときは待たずに `tts-quota-exceeded` で止める。再試行の回数（最大 3 回）は 500・503 と共通で数え、429 の待ちは 500・503 の合計の上限に足さない。
+- 429 は、`Retry-After`、なければ `RetryInfo` の `retryDelay`、どちらもなければ 60 秒に 1 秒を足して待ち、続ける。1 回の待ちが 65 秒を超えるとき、または `QuotaFailure` の `quotaId` が `PerDay` を含むとき（日の上限。本物の無料枠の 429 は `quotaId`・`quotaValue: 10`・`retryDelay: 19074s` などを返した。Issue #54 の 2026-12-08 の追記）は待たずに `tts-quota-exceeded` で止め、今日の無料枠を使い切ったこと・再開できる手元の時刻・続きから作れることを文言で伝える。再試行の回数（最大 3 回）は 500・503 と共通で数え、429 の待ちは 500・503 の合計の上限に足さない。
 - 誤りの応答の形（`error.message`・`error.details`・`RetryInfo`・`Retry-After`）は文書にないので、`generateContent` と同じと仮定する。本物での確かめは人がマージのあとに行い、違えば別の Issue にする。
 
 引き継ぐ決定（2026-12-03-gemini-tts-engine から）:

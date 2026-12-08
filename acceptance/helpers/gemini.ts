@@ -43,6 +43,16 @@ export function retryInfo(retryDelay: string): unknown[] {
   return [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay }];
 }
 
+/** `google.rpc.QuotaFailure`（`violations[0]` に `quotaId` と、あれば `quotaValue`）を持つ `error.details`。 */
+export function quotaFailure(quotaId: string, quotaValue?: string): unknown[] {
+  return [
+    {
+      "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+      violations: [{ quotaMetric: "generativelanguage.googleapis.com/generate_requests_per_model_per_day", quotaId, ...(quotaValue === undefined ? {} : { quotaValue }) }],
+    },
+  ];
+}
+
 /**
  * 音声の content を `steps[]` の `model_output` に順に持つ成功の応答。文字列はそのまま `data` に入れる（base64 でない値を返すため）。
  * `mimeType` を省けば `mime_type` を付けない。

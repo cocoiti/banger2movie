@@ -42,6 +42,21 @@ export function audioResponse(data: string | string[], mimeType?: string): strin
   return JSON.stringify({ id: "interaction-test", status: "completed", steps: [{ type: "model_output", content }] });
 }
 
+/** 429 の本文。`google.rpc.QuotaFailure`（`quotaId`・`quotaValue`）と、`retryDelay` があれば `google.rpc.RetryInfo` を `error.details` に持つ。 */
+export function quotaBody(quotaId: string, quotaValue?: string | number, retryDelay?: string): unknown {
+  return {
+    error: {
+      code: 429,
+      message: "quota",
+      status: "RESOURCE_EXHAUSTED",
+      details: [
+        { "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId, ...(quotaValue === undefined ? {} : { quotaValue }) }] },
+        ...(retryDelay === undefined ? [] : [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay }]),
+      ],
+    },
+  };
+}
+
 /** 状態コードと JSON の本文で応える。 */
 export function sendJson(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   res.statusCode = status;

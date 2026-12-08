@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `render` (Gemini): on a requests-per-minute rate limit (HTTP 429), `render` now waits for the time Google asks for plus one second (61 seconds when none is given) and continues, up to three times, printing `Gemini の 1 分あたりの要求数の上限に達しました。<秒>秒待って続けます（<回数>/3）` to standard error. A wait longer than 65 seconds (for example a used-up daily allowance) stops at once with `tts-quota-exceeded`. Retries on 500 and 503 are unchanged.
+- `render` (Gemini): on a requests-per-minute rate limit (HTTP 429), `render` now waits for the time Google asks for plus one second (61 seconds when none is given) and continues, up to three times, printing `Gemini の 1 分あたりの要求数の上限に達しました。<秒>秒待って続けます（<回数>/3）` to standard error. The daily limit (a `quotaId` with `PerDay`, or a wait longer than 65 seconds) stops at once with `tts-quota-exceeded`, and the message says that today's free tier is used up, the local time from which to run again, and that the next `render` continues from the slides already made. Retries on 500 and 503 are unchanged.
 
 ### Fixed
 

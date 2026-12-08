@@ -8,6 +8,7 @@ import {
   audioReply,
   errorReply,
   INTERACTIONS_PATH,
+  quotaFailure,
   retryInfo,
   sentBody,
   sentContent,
@@ -463,6 +464,57 @@ describe("再試行", () => {
     expect((await readJson("002.json")).key).toBe(before.key);
   });
 
+  test("TTS-051: 日の上限の 429 は待たずに止まり、回数・再開できる時刻・続きから作れることを伝え、作り終えた音声から続けられる", async () => {
+    const DAILY = "GenerateRequestsPerDayPerProjectPerModel-FreeTier";
+    const HEAD = "今日の Gemini の無料枠（1 日 10 回）を使い切りました。";
+    const DELAY = 19074;
+    const daily = errorReply(429, "quota", { details: [...quotaFailure(DAILY, "10"), ...retryInfo(`${DELAY}s`)] });
+    await writeScript([...twoSlides, { narration: "三枚目の台本" }]);
+    const fake = await startFake((_request, index) => (index < 2 ? audioReply(silentPcm(1)) : daily));
+    const before = Date.now();
+    const { code, json, stderr } = await renderError(fake);
+    const after = Date.now();
+    expect(code).toBe(1);
+    expect(fake.requests).toHaveLength(3);
+    expect(json.error.code).toBe("tts-quota-exceeded");
+    expect(stderr).not.toContain(WAIT_LINE);
+    const { message } = json.error;
+    expect(message.startsWith(HEAD), message).toBe(true);
+    const stamp = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) 以降にもう一度実行してください/.exec(message.slice(HEAD.length));
+    expect(stamp, message).not.toBeNull();
+    const [year, month, day, hour, minute] = (stamp as RegExpExecArray).slice(1).map(Number) as [number, number, number, number, number];
+    const resume = new Date(year, month - 1, day, hour, minute).getTime();
+    const MINUTE = 60_000;
+    const ceilMinute = (ms: number): number => Math.ceil(ms / MINUTE) * MINUTE;
+    expect(resume).toBeGreaterThanOrEqual(ceilMinute(before + DELAY * 1000));
+    expect(resume).toBeLessThanOrEqual(ceilMinute(after + DELAY * 1000));
+    expect(message).toContain("続きから作れます");
+    expect(message).toContain("HTTP 429");
+    expect(await audioFiles()).toEqual(["001.json", "001.wav", "002.json", "002.wav"]);
+
+    fake.reply = () => audioReply(silentPcm(1));
+    const again = await render(fake, ["--json"]);
+    expect(again.code, again.stderr).toBe(0);
+    expect(fake.requests).toHaveLength(4);
+
+    await writeScript(oneSlide);
+    await rm(join(work, "audio"), { recursive: true, force: true });
+    const short = await startFake(() => errorReply(429, "quota", { details: [...quotaFailure(DAILY), ...retryInfo("5s")] }));
+    const second = await renderError(short);
+    expect(second.code).toBe(1);
+    expect(short.requests).toHaveLength(1);
+    expect(second.json.error.code).toBe("tts-quota-exceeded");
+    expect(second.stderr).not.toContain(WAIT_LINE);
+    expect(second.json.error.message.startsWith("今日の Gemini の無料枠を使い切りました。"), second.json.error.message).toBe(true);
+
+    const noDelay = await startFake(() => errorReply(429, "quota", { details: quotaFailure(DAILY, "10") }));
+    const third = await renderError(noDelay);
+    expect(third.code).toBe(1);
+    expect(noDelay.requests).toHaveLength(1);
+    expect(third.json.error.code).toBe("tts-quota-exceeded");
+    expect(third.json.error.message).toContain("明日（太平洋時間の 0 時） 以降にもう一度実行してください");
+  });
+
   test("TTS-049: 503 の Retry-After 120 は 60 秒に切り詰められ合計も 60 秒以下で tts-failed、429 のあとの 500 は回数を共通で数えて tts-failed になる", async () => {
     await writeScript(oneSlide);
     const long = await startFake(() => errorReply(503, "busy", { headers: { "Retry-After": "120" } }));
@@ -598,6 +650,15 @@ describe("README の Gemini の説明", () => {
     expect(readme).toMatch(/`voice\.instruction`[^\n]*not read aloud/);
     expect(readme).toMatch(/(instruction|speed)[^\n]*re-synthesized[^\n]*`render`/);
     expect(readme).toMatch(/rate limit[^\n]*wait/);
+  });
+});
+
+describe("README の Gemini の無料枠の目安", () => {
+  test("TTS-052: README.md に、無料枠の 1 日の回数の目安・確かめた日・日の上限では止まり続きから作れることが書かれている", async () => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    for (const part of ["10 requests per day", "2026-12-08", "daily limit"]) expect(readme, part).toContain(part);
+    expect(readme).toMatch(/free tier[^\n]*10 requests per day[^\n]*2026-12-08/);
+    expect(readme).toMatch(/daily limit[^\n]*stops[^\n]*continues/);
   });
 });
 

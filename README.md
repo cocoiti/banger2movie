@@ -126,7 +126,8 @@ Instead of VOICEVOX, you can use Google's Gemini API text-to-speech by setting `
 
 - `voice.instruction` is kept apart from the narration and is not read aloud; it only tells Gemini how to speak. In most cases you do not need an instruction at all. `voice.speed` other than `1.0` is passed the same way, as a short phrase about the speed, so how much it changes the pace varies.
 - Earlier versions put the instruction and the speed in front of the narration, and Gemini read them aloud. Audio that was made with an instruction or a speed other than `1.0` is therefore re-synthesized on the next `render`; audio made with neither is kept.
-- When you reach the requests-per-minute rate limit (common on the free tier), `render` does not stop: it will wait about a minute and continue, up to three times per slide, and prints a line such as `Gemini の 1 分あたりの要求数の上限に達しました。61秒待って続けます（1/3）` to standard error. If Google asks for a much longer pause (for example when the daily allowance is used up), `render` stops with an error instead of waiting.
+- When you reach the requests-per-minute rate limit (common on the free tier), `render` does not stop: it will wait about a minute and continue, up to three times per slide, and prints a line such as `Gemini の 1 分あたりの要求数の上限に達しました。61秒待って続けます（1/3）` to standard error. A wait is only for the per-minute limit.
+- The free tier allows about 10 requests per day per model (as of 2026-12-08; this can change). One slide is one request, so a 10-slide deck is roughly one video per day. When the daily limit is reached, `render` stops at once with `tts-quota-exceeded` instead of waiting, and the message tells you the local time from which you can run it again. The audio already made stays in `audio/`, so the next `render` (the next day) continues from where it stopped.
 
 #### Video (ffmpeg)
 

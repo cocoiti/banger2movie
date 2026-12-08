@@ -152,6 +152,8 @@ export interface GeminiOptions {
   timeoutMs?: number;
   /** 再試行の知らせを出す。 */
   stderr(text: string): void;
+  /** 今の時刻（日の上限で、再開できる時刻を出すのに使う）。省けば手元の時計。 */
+  now?: () => Date;
 }
 
 /**
@@ -185,6 +187,7 @@ export function createGeminiEngine(options: GeminiOptions): TtsEngine {
   const { origin, model, apiKey } = options;
   const msPerSecond = options.msPerSecond ?? DEFAULT_MS_PER_SECOND;
   const timeoutMs = options.timeoutMs ?? GEMINI_TIMEOUT_MS;
+  const now = options.now ?? (() => new Date());
   const endpoint = `${origin}/v1beta/interactions`;
   /** 外に出す文言からキーの値を伏せる。 */
   const redact = (text: string): string => text.replaceAll(apiKey, "***");
@@ -226,9 +229,11 @@ export function createGeminiEngine(options: GeminiOptions): TtsEngine {
       const count = `（${retry + 1}/${GEMINI_MAX_RETRIES}）`;
       let wait: number;
       if (result.status === 429) {
-        // 1 分あたりの要求数の上限が主なので、待って続ける。長い待ち（1 日の枠など）は待たずに止める。
-        wait = (hint !== undefined && hint > 0 ? Math.ceil(hint) : RATE_LIMIT_DEFAULT_WAIT) + RATE_LIMIT_MARGIN;
-        if (wait > RATE_LIMIT_WAIT_LIMIT) throw exhausted(result.status);
+        // 1 分あたりの要求数の上限は待って続ける。日の上限（quotaId に PerDay、または長い待ち）は待たずに止める。
+        const delay = hint !== undefined && hint > 0 ? Math.ceil(hint) : undefined;
+        const daily = dailyQuota(result.body);
+        wait = (delay ?? RATE_LIMIT_DEFAULT_WAIT) + RATE_LIMIT_MARGIN;
+        if (daily !== undefined || wait > RATE_LIMIT_WAIT_LIMIT) throw dailyLimit(delay, daily?.value);
         options.stderr(`Gemini の 1 分あたりの要求数の上限に達しました。${wait}秒待って続けます${count}\n`);
       } else {
         wait = Math.min(hint ?? (RETRY_WAITS[retry] as number), RETRY_WAIT_LIMIT);
@@ -248,6 +253,17 @@ export function createGeminiEngine(options: GeminiOptions): TtsEngine {
     if (status === 404) return ttsFailed(redact(`モデルが見つかりません: ${model}。voice.model か config set geminiModel で変えてください`));
     const message = errorMessage(body);
     return ttsFailed(redact(`Gemini が誤りを返しました（HTTP ${status}${message === undefined ? "" : `: ${message}`}）`));
+  }
+
+  /** 日の上限で、待たずに止めたときの誤り。`delay` は再開できるまでの秒、`value` は 1 日の回数（どちらも読めなければ undefined）。 */
+  function dailyLimit(delay: number | undefined, value: string | undefined): CliError {
+    const count = value === undefined ? "" : `（1 日 ${value} 回）`;
+    const resume = delay === undefined ? "明日（太平洋時間の 0 時）" : localMinute(new Date(now().getTime() + delay * 1000));
+    return new CliError(
+      "tts-quota-exceeded",
+      `今日の Gemini の無料枠${count}を使い切りました。${resume} 以降にもう一度実行してください。作り終えたスライドの音声は残るので、次は続きから作れます（HTTP 429）`,
+      ExitCode.failure,
+    );
   }
 
   /** 再試行をやめたときの誤り。 */
@@ -332,6 +348,31 @@ function retryDelaySeconds(body: unknown): number | undefined {
     if (match !== null) return Number(match[1]);
   }
   return undefined;
+}
+
+/**
+ * 本文の `error.details` の `google.rpc.QuotaFailure` の `violations[]` のうち、`quotaId` に `PerDay` を含む最初のもの。
+ * `value` は `quotaValue`（数字だけの文字列か正の整数のときだけ）。日の上限でなければ undefined。
+ */
+function dailyQuota(body: unknown): { value: string | undefined } | undefined {
+  for (const detail of errorDetails(body)) {
+    if (detail["@type"] !== "type.googleapis.com/google.rpc.QuotaFailure" || !Array.isArray(detail.violations)) continue;
+    for (const violation of (detail.violations as unknown[]).filter(isRecord)) {
+      if (typeof violation.quotaId !== "string" || !violation.quotaId.includes("PerDay")) continue;
+      const raw = violation.quotaValue;
+      const value = typeof raw === "number" && Number.isSafeInteger(raw) && raw > 0 ? String(raw) : typeof raw === "string" && /^\d+$/.test(raw) ? raw : undefined;
+      return { value };
+    }
+  }
+  return undefined;
+}
+
+/** 手元の時刻の `YYYY-MM-DD HH:MM`。秒は分に切り上げる（書いた時刻には再開できるように）。 */
+function localMinute(date: Date): string {
+  const MINUTE = 60_000;
+  const rounded = new Date(Math.ceil(date.getTime() / MINUTE) * MINUTE);
+  const pad = (value: number): string => String(value).padStart(2, "0");
+  return `${rounded.getFullYear()}-${pad(rounded.getMonth() + 1)}-${pad(rounded.getDate())} ${pad(rounded.getHours())}:${pad(rounded.getMinutes())}`;
 }
 
 function errorDetails(body: unknown): Record<string, unknown>[] {
