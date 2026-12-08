@@ -251,6 +251,20 @@
 - **未確認**: `facebook/dacvae-watermarked` のモデルカードは `license: apache-2.0` と書くが、重みの派生の条件までは読んでいない。サーバのコード `Aratako/Irodori-TTS` は MIT（GitHub の LICENSE）だが、README は「重みのライセンスはモデルカードを見る」と書く。
 - 参照音声を使うときの人への注意（本人の許可がある声だけ）は、モデルカードの倫理上の決まりに合わせたものとして [skill.md](skill.md) の「スキルの中身」に従う。
 
+#### README と SKILL への記載
+
+- リポジトリの `README.md`（英語）に、次を書く。[video.md](video.md) の VIDEO-023 が禁じる語は書かない（参照音声をサーバに送ることは `register` か `send` と書く）。
+  - エンジンの比べ表の Irodori-TTS の列: 要るもの（Python・`uv`・約 5GB のモデル（`5GB`）・GPU か `Apple Silicon`。CPU でも動くが遅い。2026-12-08 に Apple Silicon（MPS）で合成できたこと）、料金がないこと、手元で動き外に送らないこと、声を声の説明・参照音声で決めること、クレジット `読み上げ: Irodori-TTS`。
+  - サーバの立て方: 公式の Aratako/Irodori-TTS-Server を手元で立てること（`uv sync` と、起動の例 `uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088`）。既定のポートは `8088`。`IRODORI_URL` か `banger2movie config set irodoriUrl <URL>` で指すこと。外に送らないのは接続先が自分のマシンのときだけで、ほかのマシンを指すと台本と参照音声が暗号化も認証もなしでそのマシンに送られること。モデルは初回に約 4.8GB を取ること。`sentencepiece` のビルドに `CMAKE_POLICY_VERSION_MINIMUM=3.5` が要ることがあること（2026-12-08 の Mac で。変わりうる）。サーバは `IRODORI_API_KEY` なしで立てること。確かめたのは 2026-12-08 の公式の README であること。
+  - `voice` の例（`voice.engine: irodori` にする書き方、`voiceCaption`・`styleCaption`・`speed`）。声の説明には話し手の性質（年齢・性別・声の高さ）を、話し方には話す調子を書いて分けること。どちらも台本と分かれていて読み上げられないこと（`not read aloud`）。サーバのチェックポイントを変えたら `audio/` を消すか `voice.model` を変えること。
+  - 台本の書き方: 口調は台本の語尾でなく `voice.styleCaption` に書くこと。固有名詞・英語・数字・記号の読みはモデルしだいなので、最初に 2〜3 枚だけ `render` して聞いて確かめ、おかしければ台本をひらがな・カタカナに書き直してから全部を作ること。
+  - 速さの目安: 約 7 秒の音声に初回は約 21 秒（Apple Silicon で `uv`、MPS）、公式の Docker の CPU では 6.9 秒の音声に約 140 秒（2026-12-08、環境による）。
+  - 透かしとクレジット: 出力に `SilentCipher` の透かし（合成音声であることの印）が入り、サーバで SilentCipher のモデルを読めないときは入らないこと。説明欄の文章に `読み上げ: Irodori-TTS` が自動で入ること。
+  - ライセンス: 上の「ライセンスと使い方の決まり」の事実（モデルは `MIT`）を、出典と確かめた日（2026-12-08）と一緒に書くこと。
+  - 参照音声: `voice.reference` は作業フォルダの中のファイルであること。本人の許可（`permission`）がある声だけを使い、他人の声（`someone else's voice`）を真似ないこと。`voiceCaption` とは併せて使えないこと。サーバに登録した声はサーバに残ること。
+- スキル（`SKILL.md`）に書くことは [skill.md](skill.md) の「スキルの中身」。
+- `CHANGELOG.md` に書くことは SPEC では決めない（受け入れ条件にしない）。
+
 ### 音声のキャッシュ
 
 - `skip` が `false` のスライドごとにキーを作り、`audio/<番号>.json` の `key` が同じで `audio/<番号>.wav` があれば、エンジンを呼ばずにそれを使う。
@@ -336,3 +350,5 @@
 - **TTS-063**: TTS-061 の `render` のあと、`audio/*.json` の `key` が `["irodori", "irodori-tts", "", "明るく", <ref/me.wav の中身の SHA-256 の16進>, 1, <台本>]` の JSON の文字列の SHA-256 と等しい。何も変えずにもう一度 `render` すると、模した Irodori への要求（`/health` と `/v1/audio/voices` を含む）が0回で、標準エラーに `参照音声を使います` が出ない。ファイルの名前だけを `ref/me2.wav` に変えて `voice.reference` を書き直して `render` すると、要求が0回になる。参照音声の中身を別の WAV に変えて `render` すると、`POST /v1/audio/voices` が1回、合成の要求が2回届き、`voice_id` が新しい中身の SHA-256 の先頭 16 文字のものになる。`voice.reference` を消して `render` すると、合成の要求が2回届き、`POST /v1/audio/voices` は届かず、本文の `voice` が `none` になる。参照音声のない `voice: {engine: irodori}` の作業フォルダの `audio/*.json` の `key` は、`["irodori", "irodori-tts", "落ち着いた、聞き取りやすい女性の声", "穏やかに、はっきりと話す", "", 1, <台本>]` の JSON の文字列の SHA-256 と等しい
 - **TTS-064**: TTS-061 と同じ `script.yaml` で、模した Irodori が `POST /v1/audio/voices` に 500 を返すとき、`--json` 付きの `render` は合成の要求が0回で、終了コード 1、`error.code` が `tts-failed` になり、`error.message` に `参照音声をサーバに登録できませんでした（HTTP 500）` が入り、`audio/` に音声ができない。404 を返すときは、`POST /v1/audio/voices` が1回だけで `PUT` の要求がなく、`tts-failed`、`error.message` に `参照音声をサーバに登録できませんでした（HTTP 404）` が入る。401 を返すときは、合成の要求が0回で `tts-failed`、`error.message` に `認証を求めています` が入る。`BANGER2MOVIE_IRODORI_RETRY_WAIT_MS=1` で、`POST /v1/audio/voices` に1回 503、次に成功を返すときは、終了コード 0 で、`POST /v1/audio/voices` が2回、標準エラーに `5秒待って再試行します（1/3）` を含む行が1行、`参照音声を使います` の行がちょうど1行出る。503 を返し続けるときは、`POST /v1/audio/voices` が4回、合成の要求が0回で、`tts-failed`、`error.message` に `参照音声をサーバに登録できませんでした（HTTP 503）` が入る。一度 `render` したあと `ref/me.wav` を消して `render` すると、模した Irodori への要求が0回で、終了コード 1、`error.code` が `invalid-script` になり、`errors` に `path` が `voice.reference` の誤りが入る
 - **TTS-065**: 模した Irodori が、初めての `voice_id` の `POST /v1/audio/voices` に 201、すでにある `voice_id` に 409 を返すとき、TTS-061 と同じ `script.yaml` を一度 `render` したあと、2枚目の台本だけを直して `--json` 付きで `render` すると、終了コード 0 で、`POST /v1/audio/voices` が1回（`voice_id` は1回目と同じ）、合成の要求が直した1枚の1回だけ届き、その本文の `voice` がその `voice_id` と等しく、`PUT`・`DELETE` と `/v1/audio/voices` への `GET` の要求がなく、標準エラーに `参照音声を使います` の行がちょうど1行出て、`登録できませんでした` の文字列が出ない。模した Irodori が `POST /v1/audio/voices` にいつも 409 を返すときも、初めての `render` は終了コード 0 で、`POST /v1/audio/voices` が1回、合成の要求が2回届き、`PUT` の要求がなく、`audio/` に WAV が2つできる
+- **TTS-066**: リポジトリの `README.md` に、`voice.engine: irodori`、`IRODORI_URL`、`irodoriUrl`、`voiceCaption`、`styleCaption`、`irodori_openai_tts`、`8088`、`5GB`、`Apple Silicon`、`uv sync`、`CMAKE_POLICY_VERSION_MINIMUM`、`SilentCipher`、`読み上げ: Irodori-TTS`、`MIT` の文字列があり、`google cloud`・`oauth`・`youtube-client.json`・`quota`・`upload`（大文字と小文字を区別しない）の文字列がない
+- **TTS-067**: リポジトリの `README.md` に、`voice.reference`、`permission`、`someone else's voice` の文字列があり、`voice.reference` の説明の同じ行に `permission` と `someone else's voice` がある（参照音声は本人の許可がある声だけに使い、他人の声を真似ないことの説明として）

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { parseSingleJson, Sandbox } from "./helpers/cli.js";
+import { parseSingleJson, repoRoot, Sandbox } from "./helpers/cli.js";
 import { HEALTH_PATH, VOICES_PATH, sentSpeech, startIrodori, statusesThenWav, wavReply, type FakeIrodori, type IrodoriReply } from "./helpers/irodori.js";
 import { startGemini, type FakeGemini } from "./helpers/gemini.js";
 import { deadUrl, makeWav, startEngine as startVoicevox, type FakeEngine } from "./helpers/voicevox.js";
@@ -642,5 +642,39 @@ describe("参照音声（voice.reference）", () => {
     expect(json.error.code).toBe("invalid-script");
     expect(json.errors.map((e) => e.path)).toContain("voice.reference");
     expect(fake.requests).toHaveLength(0);
+  });
+});
+
+describe("README の Irodori-TTS の説明", () => {
+  test("TTS-066: README.md に、Irodori-TTS の立て方・接続先・声の説明と話し方・要るもの・透かし・クレジット・ライセンスが書かれ、禁じる語がない", async () => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    for (const part of [
+      "voice.engine: irodori",
+      "IRODORI_URL",
+      "irodoriUrl",
+      "voiceCaption",
+      "styleCaption",
+      "irodori_openai_tts",
+      "8088",
+      "5GB",
+      "Apple Silicon",
+      "uv sync",
+      "CMAKE_POLICY_VERSION_MINIMUM",
+      "SilentCipher",
+      "読み上げ: Irodori-TTS",
+      "MIT",
+    ]) {
+      expect(readme, part).toContain(part);
+    }
+    for (const absent of ["google cloud", "oauth", "youtube-client.json", "quota", "upload"]) {
+      expect(readme.toLowerCase(), absent).not.toContain(absent);
+    }
+  });
+
+  test("TTS-067: README.md の voice.reference の説明に、本人の許可がある声だけを使い他人の声を真似ないことが書かれている", async () => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    for (const part of ["voice.reference", "permission", "someone else's voice"]) expect(readme, part).toContain(part);
+    const line = readme.split("\n").find((l) => l.includes("`voice.reference`") && l.includes("permission") && l.includes("someone else's voice"));
+    expect(line).toBeDefined();
   });
 });
