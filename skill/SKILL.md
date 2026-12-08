@@ -43,14 +43,23 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
   - `gemini`: 英単語・略語・数字はカタカナに直さず、そのまま書いてよい。口調・感情・速さは台本の語尾ではなく `voice.instruction` に短い句で指定する（例 `落ち着いた、聞き取りやすい声で`）。ずんだもんの語尾（「〜のだ」）にしない。
     - 指示は台本に混ざらず、読み上げられない。話し方だけを伝える。多くの場合は指示なしで足りる。
     - 指示に書かないもの: 年齢・性別・名前・恒久の訛りと、「声を変えない」のような話し方でない指示。声そのものは `voice.speaker` で選ぶ。
+  - `irodori`: 口調・感情・速さは台本の語尾ではなく `voice.styleCaption` に短い句で書く（例 `穏やかに、はっきりと話す`）。ずんだもんの語尾（「〜のだ」）にしない。
+    - `voice.voiceCaption`（声の説明）は人が決めた声なので、人に確かめずに変えない。
+    - 声の説明と話し方は台本と別に送られ、読み上げられない。台本に話し方の指示を混ぜない。
+    - 固有名詞・英語・数字・記号の読みはモデルしだい。最初の数枚だけを `render` して（ほかのスライドは一時的に `skip: true` にする）、人に聞いて読みを確かめてもらう。おかしいところは台本をひらがな・カタカナに書き直してから、全部を作る。
 - `overview` などの `skip: true` のスライドは動画に入らないので、`narration` を書かなくてよい。
 - 複数行の文章は YAML のブロックの形（`|`）で書く。
 
 ## 読み上げのエンジンと声
 
-- 人が声やエンジンを指定したら、それに従う。下書きの段階なら `banger2movie fetch <資料> --engine <voicevox|gemini> --speaker <声の名前>` で指定し、取ったあとなら `script.yaml` の `voice`（`engine`・`speaker` など）を直す。
+- 人が声やエンジンを指定したら、それに従う。下書きの段階なら `banger2movie fetch <資料> --engine <voicevox|gemini> --speaker <声の名前>`（Irodori-TTS なら `banger2movie fetch <資料> --engine irodori`。`--speaker` は付けない）で指定し、取ったあとなら `script.yaml` の `voice`（`engine`・`speaker` など）を直す。
 - 指定がなければ VOICEVOX（`voice.engine` を書かない）にする。
 - `gemini` を選ぶときは、環境変数 `GEMINI_API_KEY` が設定されているかを `render` の前に確かめる（値は出力しない）。ないときは `render` する前に、人にキーの設定を頼む。選ぶ前に、次のことをそのまま人に伝え、了承を得てから `voice.engine` を `gemini` にする: Gemini の呼び出しには料金がかかることがある、台本の文（`narration`）と `voice.instruction` が Google に送られる、無料枠では送った文が Google の製品の改善に使われうる（有料枠とは扱いが違う）。機密の資料なら VOICEVOX（手元で動き、外に送らない）を勧める。`render` が `gemini-api-key-missing` で止まったときも、人にキーの設定を頼み、設定してもらってから実行し直す。
+- `irodori`（Irodori-TTS。手元のサーバで動き、外に送らず、料金もない）を勧めるのは、外に送りたくない・料金を避けたいときで、VOICEVOX より自然な声がほしいとき、または声を説明の文（`voice.voiceCaption`）で決めたいとき。
+  - 選ぶ前に、次のことをそのまま人に伝え、了承を得てから `voice.engine` を `irodori` にする: Python と uv が要る、モデルに約 5GB の空きが要る、GPU か Apple Silicon が要る（CPU でも動くが遅い）、サーバは人が自分で立てる、初回はモデルを取って読み込むので遅い。
+  - `render` が `tts-unavailable` で止まったときは、Irodori-TTS のサーバが起動していない。`error.message` にある接続先と起動の例を人に示して、サーバの起動を頼み、起動してもらってから実行し直す。あなたはサーバを起動しない（重いモデルを人の許可なく読み込まないため）。
+  - 台本の書き方は上の「台本の書き方」の `irodori`、参照音声は下の「参照音声の決まり」に従う。
+
 
 ## script.yaml の項目と決まり
 
@@ -114,6 +123,6 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 
 - `--json` を付けると、標準出力に JSON がちょうど 1 つ出る。成功なら `{"ok": true, ...}`、失敗なら `{"ok": false, "error": {"code": "<識別子>", "message": "<説明>"}}`。注意があるときは `"warnings": ["<文言>", ...]` が加わる。
 - 終了コード 3 で `error.code` が `confirmation-required` のときは、`warnings` と `error.message` を人に示し、人が了承してから `--yes` を付けて実行し直す。
-- `render` が `tts-unavailable` で止まったときは、VOICEVOX が起動していない。`error.message` にある起動の例を人に示し、起動してもらってから実行し直す。
+- `render` が `tts-unavailable` で止まったときは、読み上げのエンジン（`voicevox` なら VOICEVOX、`irodori` なら Irodori-TTS のサーバ）が起動していない。`error.message` にある起動の例を人に示し、起動してもらってから実行し直す。Irodori-TTS のサーバは、あなたが起動しない。
 - `render` が `gemini-api-key-missing` で止まったときは、`GEMINI_API_KEY` が未設定。人に環境変数の設定を頼み、設定してもらってから実行し直す。
 - `render` が `invalid-script` で止まったときは、`validate` と同じ `errors` を見て `script.yaml` を直す。

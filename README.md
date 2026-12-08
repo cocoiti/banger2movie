@@ -56,7 +56,7 @@ Three engines can read the narration aloud. If you say nothing, the agent uses V
 
 | | VOICEVOX (default) | Gemini TTS (optional) | Irodori-TTS (optional) |
 |---|---|---|---|
-| What you need | Docker, to run the VOICEVOX engine on your machine | A Gemini API key in the `GEMINI_API_KEY` environment variable | An Irodori-TTS server running on your machine (no API key) |
+| What you need | Docker, to run the VOICEVOX engine on your machine | A Gemini API key in the `GEMINI_API_KEY` environment variable | An Irodori-TTS server running on your machine (no API key): Python, `uv`, about 5GB of disk for the model, and a GPU or Apple Silicon (it also runs on a CPU, but slowly). Synthesis worked on Apple Silicon (MPS) on 2026-12-08 |
 | Cost | Free | Calls to the Gemini API may be billed by Google | Free (it uses your machine's power) |
 | Where the text goes | Stays on your machine | The narration text of each slide (and `voice.instruction`) is sent to Google. On the free tier, Google may use what you send to improve its products; the paid tier is handled differently (see the [Gemini API terms](https://ai.google.dev/gemini-api/terms)) | Stays on your machine |
 | Default voice | ずんだもん | `Kore` (default model `gemini-3.8-flash-tts`) | A voice described in words (`voice.voiceCaption`), or your own reference audio (`voice.reference`) |
@@ -148,9 +148,25 @@ Instead of VOICEVOX, you can use Google's Gemini API text-to-speech by setting `
 
 [Irodori-TTS](https://github.com/Aratako/Irodori-TTS) is a Japanese text-to-speech model. Instead of VOICEVOX, you can have a server of [Aratako/Irodori-TTS-Server](https://github.com/Aratako/Irodori-TTS-Server) (an OpenAI-compatible HTTP server) on your machine read the narration, by setting `voice.engine: irodori` in `script.yaml` (or `banger2movie fetch ... --engine irodori` for the draft). banger2movie neither starts nor stops the server, needs no API key (start the server without one; `IRODORI_API_KEY` is not read), and sends nothing outside your machine.
 
+- Set up the server (as in the official README of Aratako/Irodori-TTS-Server, read on 2026-12-08): clone it, then run `uv sync` in its folder. You need Python and `uv`, and a GPU or Apple Silicon (a CPU works, but slowly). On first start the server gets the model, about 4.8GB (allow about 5GB of disk; it is kept in the Hugging Face cache). If the build of `sentencepiece` fails during `uv sync`, `CMAKE_POLICY_VERSION_MINIMUM=3.5 uv sync` was needed on a Mac on 2026-12-08 (this can change).
 - Start the server yourself, for example `uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088` in the server's folder. The URL defaults to `http://127.0.0.1:8088`. To use another one, set the `IRODORI_URL` environment variable or `banger2movie config set irodoriUrl <URL>` (`IRODORI_URL` takes precedence).
 - The voice is decided by words, not by a list of names: `voice.voiceCaption` describes the voice (default `落ち着いた、聞き取りやすい女性の声`) and `voice.styleCaption` the way of speaking (default `穏やかに、はっきりと話す`). Neither is read aloud. `voice.model` (default `irodori-tts`) is the model name passed to the server; which model is really used depends on how you started the server.
-- Reference audio: `voice.reference` is the path (relative to `script.yaml`, inside the working folder) of an audio file whose voice is the model for the narration. It replaces `voice.voiceCaption`. `render` registers the file with the server, and the registered voice stays on the server (banger2movie does not delete it). Use only a voice whose owner has allowed it (see [Terms and credits](#terms-and-credits)).
+- An example of `voice` in `script.yaml`:
+
+  ```yaml
+  voice:
+    engine: irodori
+    voiceCaption: 落ち着いた、聞き取りやすい女性の声
+    styleCaption: 穏やかに、はっきりと話す
+    speed: 1.0
+  ```
+
+  Keep the two apart: `voiceCaption` says who is speaking (age, gender, pitch of the voice), and `styleCaption` says how they speak (tone, mood). Both are sent apart from the narration and are not read aloud.
+- Writing the narration: put the tone in `voice.styleCaption`, not in the sentence endings of the narration. How proper nouns, English words, numbers and symbols are read depends on the model, so `render` only the first two or three slides (set `skip: true` on the others), listen, rewrite what sounds wrong in hiragana or katakana, and then make the whole video.
+- If you change the checkpoint the server uses, delete the `audio/` folder or change `voice.model`: the audio already made is reused as long as the text and the `voice` settings are the same.
+- Watermark: the server puts a SilentCipher watermark (a mark that the audio is synthesized) into its output. When the server cannot load the SilentCipher model, there is no watermark. banger2movie does not check for it.
+- Credit: `読み上げ: Irodori-TTS` is written into `description.txt` automatically.
+- Reference audio: `voice.reference` is the path (relative to `script.yaml`, inside the working folder) of an audio file whose voice is the model for the narration. It replaces `voice.voiceCaption`. `render` registers the file with the server, and the registered voice stays on the server (banger2movie does not delete it). Use only a voice whose owner has given permission, and do not imitate someone else's voice (see [Terms and credits](#terms-and-credits)).
 - Speed (as checked on 2026-12-08): with `uv` directly on Apple Silicon (MPS), about 7 seconds of speech took 21 seconds the first time. With the official Docker image on CPU, 6.9 seconds of speech took about 140 seconds. On Apple Silicon, running it with `uv` is much faster than Docker.
 - Docker on Apple Silicon (as checked on 2026-12-08): the official Docker image cannot be built on linux/arm64, because there is no wheel of torchcodec for it. It builds as linux/amd64 (under Rosetta) once `cmake` is added to the Dockerfile, because there is no wheel of sentencepiece 0.1.99 for Python 3.12. If you run it in Docker, use `--rm` and open the port only to your machine (`-p 127.0.0.1:8088:8088`), as with VOICEVOX.
 - To check that the server is up: `GET /health` answers 200 with JSON (`status` is `ok`, and `runtime.loaded` tells whether the model is loaded). The reply is a WAV of 48 kHz, mono, 16 bit.
