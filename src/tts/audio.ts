@@ -28,7 +28,7 @@ export interface BuildAudioOptions {
   script: Script;
   /** 音声のキーの、台本の前までの値（`voiceKeyParts` で作る）。 */
   voiceKey: readonly unknown[];
-  /** エンジンを開く。合成が要るスライドがあるときだけ、1回だけ呼ぶ。 */
+  /** エンジンを開く。合成が要るスライドがあるときだけ、1回だけ呼ぶ。開いたエンジンは、成功しても失敗しても、終わる前に閉じる。 */
   openEngine: () => Promise<TtsEngine>;
   /** 1枚の音声ができるたびに呼ぶ。 */
   onSlide?: (audio: SlideAudio) => void;
@@ -67,21 +67,25 @@ export async function buildAudio(options: BuildAudioOptions): Promise<SlideAudio
 
   let engine: TtsEngine | undefined;
   const results: SlideAudio[] = [];
-  for (const plan of plans) {
-    let audio: SlideAudio;
-    if (plan.cached !== undefined) {
-      audio = { slide: plan.slide, wav: plan.wav, duration: plan.cached, cached: true };
-    } else {
-      engine ??= await options.openEngine();
-      const speech = await engine.synthesize(plan.narration, script.voice, plan.slide);
-      // 古い .json を先に消してから .wav を置き換える。途中で失敗しても、.json があれば対の .wav は書き終わっている。
-      await rm(plan.json, { force: true });
-      await writeFileAtomic(plan.wav, speech.wav);
-      await writeFileAtomic(plan.json, `${JSON.stringify({ key: plan.key, duration: speech.duration })}\n`);
-      audio = { slide: plan.slide, wav: plan.wav, duration: speech.duration, cached: false };
+  try {
+    for (const plan of plans) {
+      let audio: SlideAudio;
+      if (plan.cached !== undefined) {
+        audio = { slide: plan.slide, wav: plan.wav, duration: plan.cached, cached: true };
+      } else {
+        engine ??= await options.openEngine();
+        const speech = await engine.synthesize(plan.narration, script.voice, plan.slide);
+        // 古い .json を先に消してから .wav を置き換える。途中で失敗しても、.json があれば対の .wav は書き終わっている。
+        await rm(plan.json, { force: true });
+        await writeFileAtomic(plan.wav, speech.wav);
+        await writeFileAtomic(plan.json, `${JSON.stringify({ key: plan.key, duration: speech.duration })}\n`);
+        audio = { slide: plan.slide, wav: plan.wav, duration: speech.duration, cached: false };
+      }
+      results.push(audio);
+      options.onSlide?.(audio);
     }
-    results.push(audio);
-    options.onSlide?.(audio);
+  } finally {
+    await engine?.close?.();
   }
   return results;
 }

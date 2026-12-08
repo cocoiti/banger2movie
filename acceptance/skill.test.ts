@@ -182,14 +182,16 @@ describe("skill install の参照音声の決まり", () => {
 });
 
 describe("skill install の Irodori-TTS の選び方と台本の書き方", () => {
-  test("SKILL-021: irodori の選び方・選ぶ前に人に伝えること・--engine irodori・tts-unavailable で人にサーバの起動を頼むこと・styleCaption と voiceCaption の扱いが書かれ、<指示>: <台本> と upload がない", async () => {
+  test("SKILL-022: irodori の選び方・選ぶ前に人に伝えること・--engine irodori・tts-unavailable で人にサーバの起動を頼むこと・tts-timeout では起動を頼まず待ちを延ばすか台本を短くするかを人に確かめること・styleCaption と voiceCaption の扱いが書かれ、<指示>: <台本> と upload がない", async () => {
     const text = await installedSkill();
-    for (const part of ["irodori", "--engine irodori", "voice.styleCaption", "voice.voiceCaption", "5GB", "uv", "tts-unavailable", "サーバ"]) {
+    const parts = ["irodori", "--engine irodori", "voice.styleCaption", "voice.voiceCaption", "5GB", "uv", "tts-unavailable", "tts-timeout", "BANGER2MOVIE_IRODORI_TIMEOUT_MS", "サーバ"];
+    for (const part of parts) {
       expect(text, part).toContain(part);
     }
     expect(text).toMatch(/人に伝え[^\n]*了承[^\n]*`irodori`[^\n]*5GB/);
     expect(text).toMatch(/--engine irodori[^\n]*`--speaker` は付けない/);
     expect(text).toMatch(/`tts-unavailable`[^\n]*サーバの起動を頼み[^\n]*サーバを起動しない/);
+    expect(text).toMatch(/`tts-timeout`[^\n]*サーバの起動は頼まない[^\n]*`BANGER2MOVIE_IRODORI_TIMEOUT_MS`[^\n]*待ちを延ばすか、台本を短くするかを人に確かめる/);
     expect(text).toMatch(/`irodori`[^\n]*口調[^\n]*`voice\.styleCaption`/);
     expect(text).toMatch(/`voice\.voiceCaption`[^\n]*人に確かめずに変えない/);
     expect(text).not.toContain("<指示>: <台本>");

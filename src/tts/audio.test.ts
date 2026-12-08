@@ -36,9 +36,10 @@ function script(slides: Slide[]): Script {
 const voiceKey = ["voicevox", "ずんだもん", "ノーマル", 1] as const;
 
 /** 呼ばれた台本を記録するエンジン。`fail` の台本では誤りを投げる。 */
-function stubEngine(options: { fail?: string } = {}) {
+function stubEngine(options: { fail?: string; closable?: boolean } = {}) {
   const texts: string[] = [];
   let opened = 0;
+  let closed = 0;
   const engine: TtsEngine = {
     async synthesize(text) {
       texts.push(text);
@@ -48,10 +49,18 @@ function stubEngine(options: { fail?: string } = {}) {
     async speakers() {
       return [];
     },
+    ...(options.closable === true
+      ? {
+          async close() {
+            closed += 1;
+          },
+        }
+      : {}),
   };
   return {
     texts,
     opened: () => opened,
+    closed: () => closed,
     openEngine: async () => {
       opened += 1;
       return engine;
@@ -137,6 +146,30 @@ describe("buildAudio", () => {
     const retry = stubEngine();
     await buildAudio({ workDir: dir, script: after, voiceKey, openEngine: retry.openEngine });
     expect(retry.texts).toEqual(["直した二枚目"]);
+  });
+
+  test("開いたエンジンは、すべての音声を作ったあとに1回だけ閉じる", async () => {
+    const stub = stubEngine({ closable: true });
+    await buildAudio({ workDir: dir, script: script([slide("一枚目"), slide("二枚目")]), voiceKey, openEngine: stub.openEngine });
+    expect(stub.texts).toEqual(["一枚目", "二枚目"]);
+    expect(stub.closed()).toBe(1);
+  });
+
+  test("合成に失敗しても、開いたエンジンを1回だけ閉じ、合成の誤りをそのまま返す", async () => {
+    const stub = stubEngine({ closable: true, fail: "二枚目" });
+    const s = script([slide("一枚目"), slide("二枚目"), slide("三枚目")]);
+    await expect(buildAudio({ workDir: dir, script: s, voiceKey, openEngine: stub.openEngine })).rejects.toThrow("HTTP 500");
+    expect(stub.texts).toEqual(["一枚目", "二枚目"]);
+    expect(stub.closed()).toBe(1);
+  });
+
+  test("すべてキャッシュにあってエンジンを開かなければ、閉じもしない", async () => {
+    const s = script([slide("一枚目")]);
+    await buildAudio({ workDir: dir, script: s, voiceKey, openEngine: stubEngine().openEngine });
+    const again = stubEngine({ closable: true });
+    await buildAudio({ workDir: dir, script: s, voiceKey, openEngine: again.openEngine });
+    expect(again.opened()).toBe(0);
+    expect(again.closed()).toBe(0);
   });
 
   test("audio/ がファイルで書けないときは誤りを返す", async () => {

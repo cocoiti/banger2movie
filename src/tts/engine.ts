@@ -30,6 +30,8 @@ export interface TtsEngine {
   synthesize(text: string, voice: Voice, slide: number): Promise<Speech>;
   /** 話者とスタイルの一覧。 */
   speakers(): Promise<Speaker[]>;
+  /** エンジンへの接続を閉じる（つないだままの接続を持つエンジンだけが持つ。Irodori-TTS）。使い終えたら1回だけ呼ぶ。 */
+  close?(): Promise<void>;
 }
 
 /** エンジンを開くときに使う外との口。 */

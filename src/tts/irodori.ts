@@ -2,23 +2,29 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Agent, FormData, fetch, type RequestInit, type Response } from "undici";
 import { configPath, readConfig } from "../config.js";
 import { CliError, ExitCode } from "../errors.js";
 import type { IrodoriVoice, Voice } from "../script.js";
+import { timeoutMsFrom } from "../timeout.js";
 import type { EngineContext, Speaker, Speech, TtsEngine } from "./engine.js";
 import { DEFAULT_MS_PER_SECOND, retryMsPerSecond } from "./retry.js";
 import { wavDuration } from "./wav.js";
 
 /**
  * 使う人が手元で動かす Irodori-TTS のサーバ（docs/spec/tts.md の「Irodori-TTS」）。
- * 公式の OpenAI 互換サーバ（Aratako/Irodori-TTS-Server）の `POST /v1/audio/speech` を、依存を足さずに組み込みの fetch で呼ぶ。
+ * 公式の OpenAI 互換サーバ（Aratako/Irodori-TTS-Server）の `POST /v1/audio/speech` を、`undici` の fetch で呼ぶ。
+ * 組み込みの fetch は、応答のヘッダーと本文の待ちが 300 秒で切れ、600 秒の合成を待てない。
+ * そのため Irodori の要求だけ、待ちを延ばした接続の設定（`Agent`）を通して送る（`FormData` も `undici` のものにそろえる）。
  * API キーは扱わない（環境変数からも設定からも読まず、`Authorization` のヘッダーも付けない）。
  * 参照音声（`voice.reference`）があるときは、合成の前に `POST /v1/audio/voices` でサーバに登録し、登録した声で読み上げる。
- * 決定の経緯は docs/adr/2026-12-08-irodori-tts-engine.md と docs/adr/2026-12-08-irodori-reference-voice.md。
+ * 決定の経緯は docs/adr/2026-12-08-irodori-undici-timeout.md と docs/adr/2026-12-08-irodori-reference-voice.md。
  */
 
 export const IRODORI_URL_ENV = "IRODORI_URL";
 export const IRODORI_RETRY_WAIT_MS_ENV = "BANGER2MOVIE_IRODORI_RETRY_WAIT_MS";
+/** 合成の要求の待ち（ミリ秒）を変える環境変数。`/health` と参照音声の登録の待ちは変えない。 */
+export const IRODORI_TIMEOUT_MS_ENV = "BANGER2MOVIE_IRODORI_TIMEOUT_MS";
 export const IRODORI_DEFAULT_URL = "http://127.0.0.1:8088";
 /** サーバに渡すモデルの名前の既定。モデルの実体はサーバの起動のしかたで決まる。 */
 export const IRODORI_DEFAULT_MODEL = "irodori-tts";
@@ -41,12 +47,79 @@ export const IRODORI_VOICE_ID_PREFIX = "banger2movie-";
 /** 参照音声の ID に使う、中身の SHA-256（16進）の先頭の文字数。 */
 const VOICE_ID_HASH_LENGTH = 16;
 
+/** `AbortSignal.timeout` で切れたときの誤りの `name`。 */
+const TIMEOUT_ERROR_NAME = "TimeoutError";
+/** URL として使えないときの `code`。 */
+const INVALID_URL_CODE = "ERR_INVALID_URL";
+
 /** 再試行する HTTP の状態コード（サーバがモデルを読み込み中か、合成の順番を待つ時間を過ぎた）。 */
 const RETRY_STATUS = 503;
 /** 再試行の前の待ち（秒）。この数が再試行の回数の上限（最初と合わせて最大 4 回の要求）。`Retry-After` は読まない。 */
 const RETRY_WAITS = [5, 10, 20] as const;
 /** 誤りの文言に入れる、サーバの説明の長さの上限（コードポイントで数える）。 */
 const DETAIL_MAX_LENGTH = 200;
+/** 誤りの文言に入れる、通信が切れた原因の長さの上限（コードポイントで数える）。 */
+const REASON_MAX_LENGTH = 100;
+
+/** 通信の層のヘッダーの待ち・本文の待ちで切れたときの `cause.code`。 */
+const TIMEOUT_CODES: ReadonlySet<string> = new Set(["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]);
+/** つながらないときの `cause.code`（接続を拒まれた・名前を解決できない・相手に届かない・接続を始める待ちを過ぎた・URL として使えない）。 */
+const UNAVAILABLE_CODES: ReadonlySet<string> = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+  INVALID_URL_CODE,
+]);
+/** fetch が送る前に拒む URL（禁止のポート・知らないスキーム）の `cause.message`。`code` は付かない。 */
+const REJECTED_URL_MESSAGES: ReadonlySet<string> = new Set(["bad port", "unknown scheme"]);
+
+/**
+ * 合成の要求の待ち。環境変数 `BANGER2MOVIE_IRODORI_TIMEOUT_MS` が数字だけで 1 以上ならその値、それ以外は 600 000 ミリ秒。
+ * 再試行の待ち（`BANGER2MOVIE_IRODORI_RETRY_WAIT_MS`）とは別で、掛け合わせない。
+ */
+export function irodoriTimeoutMs(env: NodeJS.ProcessEnv): number {
+  return timeoutMsFrom(env[IRODORI_TIMEOUT_MS_ENV], IRODORI_SYNTHESIS_TIMEOUT_MS);
+}
+
+/** 合成・`/health`・参照音声の登録の待ち（ミリ秒）。 */
+export interface IrodoriTimeouts {
+  timeoutMs: number;
+  healthTimeoutMs: number;
+  registerTimeoutMs: number;
+}
+
+/**
+ * 接続の設定（`Agent`）に渡す値。ヘッダーの待ちと本文の待ちを、要求ごとの待ちのうち最も長いものにする
+ * （通信の層の既定の 300 秒に先に切られず、合成の待ちを縮めても `/health` と登録が一緒に縮まないように）。
+ * 接続を始めるときの待ち（`connectTimeout`）は指定せず、通信の層の既定のままにする。
+ */
+export function irodoriAgentOptions(timeouts: IrodoriTimeouts): { headersTimeout: number; bodyTimeout: number } {
+  const longest = Math.max(timeouts.timeoutMs, timeouts.healthTimeoutMs, timeouts.registerTimeoutMs);
+  return { headersTimeout: longest, bodyTimeout: longest };
+}
+
+/** 通信の失敗（HTTP の応答を最後まで受け取れなかったとき）の種類。 */
+export type IrodoriFailureKind = "timeout" | "unavailable" | "broken";
+
+/**
+ * 通信の失敗を、時間切れ・つながらない・途中で切れた（そのほか）に分ける（docs/spec/tts.md の「誤りと再試行」の表を上から順に当てはめる）。
+ * `cause` は1段だけたどる。`cause` が誤りをまとめたもの（`AggregateError`）のときは、中の誤り（`errors`）の `code` も見る。
+ */
+export function classifyIrodoriFailure(error: unknown): IrodoriFailureKind {
+  const cause = isRecord(error) ? error.cause : undefined;
+  const causeCode = textField(cause, "code");
+  if (textField(error, "name") === TIMEOUT_ERROR_NAME || textField(cause, "name") === TIMEOUT_ERROR_NAME) return "timeout";
+  if (causeCode !== undefined && TIMEOUT_CODES.has(causeCode)) return "timeout";
+
+  const inner = isRecord(cause) && Array.isArray(cause.errors) ? (cause.errors as unknown[]).map((each) => textField(each, "code")) : [];
+  if ([causeCode, ...inner].some((code) => code !== undefined && UNAVAILABLE_CODES.has(code))) return "unavailable";
+  if (textField(error, "code") === INVALID_URL_CODE) return "unavailable";
+  if (REJECTED_URL_MESSAGES.has(textField(cause, "message") ?? "")) return "unavailable";
+  return "broken";
+}
 
 /**
  * サーバの URL。環境変数 `IRODORI_URL` が空でなければそれ、なければ設定の `irodoriUrl`、
@@ -165,22 +238,38 @@ export interface IrodoriEngine extends TtsEngine {
    * 要求の直前に、知らせる行を1行だけ出す（再試行しても1行）。置き換え（`PUT`）・削除（`DELETE`）はしない。
    */
   registerReference(): Promise<void>;
+  /** サーバへの接続を閉じる。進行中の要求の応答は待たない。 */
+  close(): Promise<void>;
 }
 
 /**
  * Irodori-TTS のエンジンを開く。サーバにつながるかを、合成を頼む前に1回だけ確かめ、
  * 参照音声（`context.reference`）があれば、続けて1回だけサーバに登録する。
+ * 合成の待ちは環境変数から読む。
+ * @param timeouts `/health` と参照音声の登録の待ち（省けば既定。環境変数では変えられず、テストで縮めるための口）
  */
-export async function openIrodoriEngine(voice: IrodoriVoice, context: EngineContext): Promise<TtsEngine> {
+export async function openIrodoriEngine(
+  voice: IrodoriVoice,
+  context: EngineContext,
+  timeouts: Pick<IrodoriOptions, "healthTimeoutMs" | "registerTimeoutMs"> = {},
+): Promise<TtsEngine> {
   assertReferenceRead(voice, context.reference);
   const engine = createIrodoriEngine({
     url: await resolveIrodoriUrl(context.env),
     msPerSecond: retryMsPerSecond(context.env, IRODORI_RETRY_WAIT_MS_ENV),
+    timeoutMs: irodoriTimeoutMs(context.env),
+    ...timeouts,
     reference: context.reference,
     stderr: context.stderr,
   });
-  await engine.health();
-  await engine.registerReference();
+  try {
+    await engine.health();
+    await engine.registerReference();
+  } catch (error) {
+    // 開けなかったエンジンは呼び出し側に渡らないので、ここで接続を閉じる。
+    await engine.close();
+    throw error;
+  }
   return engine;
 }
 
@@ -190,16 +279,30 @@ export function createIrodoriEngine(options: IrodoriOptions): IrodoriEngine {
   const timeoutMs = options.timeoutMs ?? IRODORI_SYNTHESIS_TIMEOUT_MS;
   const healthTimeoutMs = options.healthTimeoutMs ?? IRODORI_HEALTH_TIMEOUT_MS;
   const registerTimeoutMs = options.registerTimeoutMs ?? IRODORI_REGISTER_TIMEOUT_MS;
+  // /health・参照音声の登録・合成のどれも、この1つの接続の設定を通して送る。
+  const dispatcher = new Agent(irodoriAgentOptions({ timeoutMs, healthTimeoutMs, registerTimeoutMs }));
+  const healthTarget: RequestTarget = { label: `${IRODORI_HEALTH_PATH} の応答`, timeoutMs: healthTimeoutMs, extendable: false };
+  const registerTarget: RequestTarget = { label: "参照音声の登録", timeoutMs: registerTimeoutMs, extendable: false };
 
-  /** 1回の要求。応答の状態コードと本文のバイト列を返す。 */
-  async function attempt(path: string, init: RequestInit, timeout: number): Promise<IrodoriResponse> {
+  /**
+   * 1回の要求を、要求ごとの待ちで切って送る。通信の失敗（HTTP の応答を最後まで受け取れなかったとき）は、種類に分けた誤りにする。
+   * @param read 応答から要るものを読む（本文の読み取りも待ちの中で行う）
+   */
+  async function send<T>(path: string, init: RequestInit, target: RequestTarget, read: (response: Response) => Promise<T>): Promise<T> {
     try {
-      const response = await fetch(`${url}${path}`, { ...init, method: "POST", signal: AbortSignal.timeout(timeout) });
-      return { status: response.status, ok: response.ok, bytes: new Uint8Array(await response.arrayBuffer()) };
-    } catch {
-      // 接続を拒まれた・名前を解決できない・タイムアウトした（URL が正しくないときも含む）。
-      throw ttsUnavailable(url);
+      return await read(await fetch(`${url}${path}`, { ...init, dispatcher, signal: AbortSignal.timeout(target.timeoutMs) }));
+    } catch (error) {
+      throw communicationFailure(error, url, target);
     }
+  }
+
+  /** 1回の `POST`。応答の状態コードと本文のバイト列を返す。 */
+  function attempt(path: string, init: RequestInit, target: RequestTarget): Promise<IrodoriResponse> {
+    return send(path, { ...init, method: "POST" }, target, async (response) => ({
+      status: response.status,
+      ok: response.ok,
+      bytes: new Uint8Array(await response.arrayBuffer()),
+    }));
   }
 
   /**
@@ -222,15 +325,12 @@ export function createIrodoriEngine(options: IrodoriOptions): IrodoriEngine {
 
   return {
     async health(): Promise<void> {
-      let response: Response;
-      try {
-        response = await fetch(`${url}${IRODORI_HEALTH_PATH}`, { signal: AbortSignal.timeout(healthTimeoutMs) });
+      const { ok, status } = await send(IRODORI_HEALTH_PATH, {}, healthTarget, async (response) => {
         // 本文は読まずに捨てる（接続を残さないため）。
         await response.body?.cancel();
-      } catch {
-        throw ttsUnavailable(url);
-      }
-      if (!response.ok) throw ttsFailed(`Irodori-TTS のサーバが誤りを返しました（HTTP ${response.status}: GET ${IRODORI_HEALTH_PATH}）`);
+        return { ok: response.ok, status: response.status };
+      });
+      if (!ok) throw ttsFailed(`Irodori-TTS のサーバが誤りを返しました（HTTP ${status}: GET ${IRODORI_HEALTH_PATH}）`);
     },
     async registerReference(): Promise<void> {
       if (reference === undefined) return;
@@ -241,14 +341,15 @@ export function createIrodoriEngine(options: IrodoriOptions): IrodoriEngine {
         const form = new FormData();
         form.append("voice_id", reference.voiceId);
         form.append("file", file, reference.filename);
-        return attempt(IRODORI_VOICES_PATH, { body: form }, registerTimeoutMs).then(alreadyRegisteredIsOk);
+        return attempt(IRODORI_VOICES_PATH, { body: form }, registerTarget).then(alreadyRegisteredIsOk);
       }, registerFailure);
     },
     async synthesize(text: string, voice: Voice, slide: number): Promise<Speech> {
       if (voice.engine !== "irodori") throw new CliError("internal-error", `Irodori-TTS で読めない声の設定: ${voice.engine}`, ExitCode.failure);
       const body = JSON.stringify(irodoriRequestBody(text, voice, reference));
+      const target: RequestTarget = { label: `スライド ${slide} の合成`, timeoutMs, extendable: true };
       const wav = await request(
-        () => attempt(IRODORI_SPEECH_PATH, { headers: { "content-type": "application/json" }, body }, timeoutMs),
+        () => attempt(IRODORI_SPEECH_PATH, { headers: { "content-type": "application/json" }, body }, target),
         synthesisFailure,
       );
       // 受け取った WAV は加工しない（サーバが入れた透かしを壊さないため）。
@@ -259,7 +360,62 @@ export function createIrodoriEngine(options: IrodoriOptions): IrodoriEngine {
     async speakers(): Promise<Speaker[]> {
       return [];
     },
+    async close(): Promise<void> {
+      // 時間切れのあともサーバが応答を返し続けていても待たない（つないだままの接続にプロセスの終了を引き止められないため）。
+      await dispatcher.destroy();
+    },
   };
+}
+
+/** 誤りの文言に入れる、要求の対象とその待ち。 */
+interface RequestTarget {
+  /** 対象（`スライド <番号> の合成`・`/health の応答`・`参照音声の登録`）。 */
+  label: string;
+  /** その要求の待ち（ミリ秒）。 */
+  timeoutMs: number;
+  /** 環境変数で待ちを延ばせるか（合成だけ）。 */
+  extendable: boolean;
+}
+
+/** 通信の失敗を、種類ごとの `error.code` と文言の誤りにする（docs/spec/tts.md の「誤りと再試行」）。 */
+function communicationFailure(error: unknown, url: string, target: RequestTarget): CliError {
+  switch (classifyIrodoriFailure(error)) {
+    case "timeout":
+      return new CliError(
+        "tts-timeout",
+        `Irodori-TTS のサーバにはつながっていますが、${target.label}が ${timeoutSeconds(target.timeoutMs)} 秒で終わりませんでした（接続先: ${url}）。サーバのログと負荷（CPU で動かすと遅くなります）を確かめてください。${
+          target.extendable ? `待ちを延ばすには ${IRODORI_TIMEOUT_MS_ENV}（ミリ秒）を設定してください` : ""
+        }`,
+        ExitCode.failure,
+      );
+    case "unavailable":
+      return ttsUnavailable(url);
+    case "broken":
+      return ttsFailed(
+        `Irodori-TTS のサーバとの通信が途中で切れました（${target.label}。原因: ${failureReason(error)}）。サーバが落ちていないか、ログを確かめてください`,
+      );
+  }
+}
+
+/** 待ちの秒数。整数ならそのまま、そうでなければ小数第 1 位に丸める（600 000 ミリ秒は `600`、1 500 ミリ秒は `1.5`）。 */
+function timeoutSeconds(ms: number): string {
+  const seconds = ms / 1000;
+  return Number.isInteger(seconds) ? String(seconds) : seconds.toFixed(1);
+}
+
+/** 通信が切れた原因。`cause.code`、なければ `cause.message`、`cause` がなければ誤りそのものの `message` の先頭 100 文字（コードポイント）。 */
+function failureReason(error: unknown): string {
+  const cause = isRecord(error) ? error.cause : undefined;
+  const code = textField(cause, "code");
+  if (code !== undefined) return code;
+  const message = cause === undefined ? (textField(error, "message") ?? String(error)) : (textField(cause, "message") ?? String(cause));
+  return [...message].slice(0, REASON_MAX_LENGTH).join("");
+}
+
+/** `value` の `key` が空でない文字列なら、その値。 */
+function textField(value: unknown, key: string): string | undefined {
+  const field = isRecord(value) ? value[key] : undefined;
+  return typeof field === "string" && field !== "" ? field : undefined;
 }
 
 function startsWithRiff(bytes: Uint8Array): boolean {

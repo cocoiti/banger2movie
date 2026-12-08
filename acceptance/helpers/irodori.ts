@@ -24,6 +24,10 @@ export interface IrodoriReply {
   json?: unknown;
   /** そのまま返す本文（WAV のバイト列など）。 */
   body?: Buffer | string;
+  /** 応答を返す前に待つミリ秒（遅い合成・登録・/health を模す）。接続が先に閉じたら待ちをやめる。 */
+  delayMs?: number;
+  /** 接続を壊す: `partial` はヘッダーと本文の一部を返してから、`empty` は何も返さずに。 */
+  break?: "partial" | "empty";
 }
 
 export interface FakeIrodori {
@@ -93,7 +97,11 @@ export async function startIrodori(reply?: FakeIrodori["reply"]): Promise<FakeIr
     count: (path) => requests.filter((request) => request.path === path).length,
     registrations: () => requests.filter((request) => request.method === "POST" && request.path === VOICES_PATH),
     speech: () => requests.filter((request) => request.method === "POST" && request.path === SPEECH_PATH),
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
   };
   const server: Server = createServer((req, res) => {
     void (async () => {
@@ -108,6 +116,25 @@ export async function startIrodori(reply?: FakeIrodori["reply"]): Promise<FakeIr
       else if (record.method === "POST" && record.path === SPEECH_PATH) answer = fake.reply(record, index);
       else if (record.method === "POST" && record.path === VOICES_PATH) answer = fake.voices(record, fake.registrations().length - 1);
       else answer = { status: 404, json: { detail: "Not Found" } };
+      if (answer.delayMs !== undefined) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, answer.delayMs);
+          res.on("close", () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+        if (res.destroyed) return;
+      }
+      if (answer.break === "empty") {
+        req.socket.destroy();
+        return;
+      }
+      if (answer.break === "partial") {
+        res.writeHead(200, { "content-type": "audio/wav", "content-length": "100000" });
+        res.write(Buffer.from("RIFF"), () => req.socket.destroy());
+        return;
+      }
       res.statusCode = answer.status ?? 200;
       res.setHeader("content-type", answer.body === undefined ? "application/json" : "application/octet-stream");
       for (const [name, value] of Object.entries(answer.headers ?? {})) res.setHeader(name, value);

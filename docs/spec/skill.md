@@ -48,6 +48,7 @@ banger.page の CLI の `banger skill install` と同じく、`banger2movie skil
   - `irodori` を選ぶ前に人に伝え、了承を得ること: Python・uv・約 5GB のモデル・GPU か Apple Silicon が要る、サーバは人が立てる、初回は遅い。
   - 下書きの段階なら `fetch --engine irodori`。`--speaker` は付けない。
   - `irodori` で `render` が `tts-unavailable` で止まったら、人にサーバの起動を頼み、起動してもらってから実行し直す。エージェントはサーバを起動しない（重いモデルを人の許可なく読み込まないため）。
+  - `irodori` で `render` が `tts-timeout` で止まったら、サーバは動いているので、起動は頼まない。人に、サーバの負荷で合成が待ちの時間に終わらなかったこと（CPU で動かすと遅い）を伝え、環境変数 `BANGER2MOVIE_IRODORI_TIMEOUT_MS`（ミリ秒）で待ちを延ばすか、台本を短くするかを人に確かめる。確かめずに、同じ `render` を繰り返さない。
 - `script.yaml` の項目と決まり（[script.md](script.md) の「項目の決まり」と同じ内容）。
 - 参照音声（`voice.reference`。[tts.md](tts.md) の「参照音声」）の決まり:
   - エージェントは `voice.reference` を、人に確かめずに書かない。書いてよいのは、人が「このファイルの声を使う」と指定し、その声の本人の許可がある、と人が答えたときだけ（2つともそろうこと）。
@@ -77,4 +78,4 @@ banger.page の CLI の `banger skill install` と同じく、`banger2movie skil
 - **SKILL-018**: 入れた `SKILL.md` の資料の取り方に、手元の資料のフォルダを `fetch` に渡すこと、MCP の `get` と `include_html`、`list`、`--url`、`--user`、`username-required`、一度も上げていない資料は MCP では取れないこと、人が上げる前に `script.yaml` の `source.url` を公開後の URL に直して `render` をやり直すことが書かれ、`source-local` の文字列がない
 - **SKILL-019**: 入れた `SKILL.md` に、`gemini` のとき `voice.instruction` で口調・感情・速さを指定すること、指示は読み上げられないこと、例 `落ち着いた、聞き取りやすい声で`、年齢・性別・名前を指示に入れないことが書かれ、`<指示>: <台本>` の文字列がない
 - **SKILL-020**: 入れた `SKILL.md` に、`voice.reference`、人に確かめずに書かないこと、本人の許可がある声だけを使うこと（`許可` の文字列）、他人の声を真似ないこと（`他人の声` と `真似` の文字列）、許可を確かめられないときは `voice.voiceCaption` で代えること、参照音声のファイルを作業フォルダの中に置くこと、声がサーバに残ること（`サーバに登録` の文字列）が書かれ、`upload` の文字列がない
-- **SKILL-021**: 入れた `SKILL.md` に、`irodori`、`--engine irodori`、`voice.styleCaption`、`voice.voiceCaption`、`5GB`、`uv`、`tts-unavailable`、`サーバ` の文字列があり、`irodori` を選ぶ前に人に伝えて了承を得ること、`--speaker` を付けないこと、`tts-unavailable` のとき人にサーバの起動を頼みエージェントは起動しないこと、口調を `voice.styleCaption` に書くこと、`voice.voiceCaption` を人に確かめずに変えないことが書かれ、`<指示>: <台本>` と `upload` の文字列がない
+- **SKILL-022**: 入れた `SKILL.md` に、`irodori`、`--engine irodori`、`voice.styleCaption`、`voice.voiceCaption`、`5GB`、`uv`、`tts-unavailable`、`tts-timeout`、`BANGER2MOVIE_IRODORI_TIMEOUT_MS`、`サーバ` の文字列があり、`irodori` を選ぶ前に人に伝えて了承を得ること、`--speaker` を付けないこと、`tts-unavailable` のとき人にサーバの起動を頼みエージェントは起動しないこと、`tts-timeout` のときはサーバの起動を頼まず、待ちを延ばすか台本を短くするかを人に確かめること、口調を `voice.styleCaption` に書くこと、`voice.voiceCaption` を人に確かめずに変えないことが書かれ、`<指示>: <台本>` と `upload` の文字列がない

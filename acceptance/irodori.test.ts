@@ -7,6 +7,12 @@ import { HEALTH_PATH, VOICES_PATH, sentSpeech, startIrodori, statusesThenWav, wa
 import { startGemini, type FakeGemini } from "./helpers/gemini.js";
 import { deadUrl, makeWav, startEngine as startVoicevox, type FakeEngine } from "./helpers/voicevox.js";
 import { SOURCE, writeWork, type SlideSpec } from "./helpers/work.js";
+import { CliError } from "../src/errors.js";
+import { DECK_TIMEOUT_MS } from "../src/fetch/page.js";
+import { SETTLE_TIMEOUT_MS, SNAPSHOT_TIMEOUT_MS } from "../src/fetch/snapshot.js";
+import { GEMINI_TIMEOUT_MS } from "../src/tts/gemini.js";
+import { classifyIrodoriFailure, irodoriAgentOptions, irodoriTimeoutMs, openIrodoriEngine, readIrodoriReference } from "../src/tts/irodori.js";
+import { VOICEVOX_TIMEOUT_MS } from "../src/tts/voicevox.js";
 
 // render は子プロセスで ffmpeg まで動かすので、既定の 5 秒を超えうる。
 vi.setConfig({ testTimeout: 60_000 });
@@ -676,5 +682,153 @@ describe("README の Irodori-TTS の説明", () => {
     for (const part of ["voice.reference", "permission", "someone else's voice"]) expect(readme, part).toContain(part);
     const line = readme.split("\n").find((l) => l.includes("`voice.reference`") && l.includes("permission") && l.includes("someone else's voice"));
     expect(line).toBeDefined();
+  });
+});
+
+describe("Irodori の待ちと通信の失敗の分け方", () => {
+  const ENV = "BANGER2MOVIE_IRODORI_TIMEOUT_MS";
+  const REF_VOICE = "voice:\n  engine: irodori\n  reference: ref/me.wav\n";
+
+  test("TTS-068: 合成が待ちより遅いと tts-timeout で、つながっている・スライド・秒・環境変数を案内し、要求は1回で音声ができず、8 秒以内に終わる。--json なしは標準エラーに同じ文言", async () => {
+    const fake = await startFake(() => ({ ...wavReply(), delayMs: 10_000 }));
+    await writeScript(oneSlide);
+    const started = Date.now();
+    const result = await renderError(fake, { [ENV]: "1500" });
+    expect(Date.now() - started).toBeLessThan(8000);
+    expect(result.code).toBe(1);
+    expect(result.json.error.code).toBe("tts-timeout");
+    for (const part of ["つながっています", "スライド 1 の合成", "1.5 秒", ENV]) expect(result.json.error.message, part).toContain(part);
+    expect(result.json.error.message).not.toContain("起動していません");
+    expect(fake.speech()).toHaveLength(1);
+    expect(await audioFiles()).not.toContain("001.wav");
+    expect(await exists(join(work, "audio", "001.wav"))).toBe(false);
+
+    const plain = await render(fake, [], { [ENV]: "1500" });
+    expect(plain.code).toBe(1);
+    for (const part of ["つながっています", "スライド 1 の合成", "1.5 秒", ENV]) expect(plain.stderr, part).toContain(part);
+    expect(plain.stderr).not.toContain("起動していません");
+  });
+
+  test("TTS-069: 待ちの中で返れば成功し、参照音声の登録が遅れて 201 でも成功して /health・登録・合成の順に届く", async () => {
+    const slow = await startFake(() => ({ ...wavReply(), delayMs: 300 }));
+    await writeScript(oneSlide);
+    const ok = await render(slow, [], { [ENV]: "1500" });
+    expect(ok.code, ok.stderr).toBe(0);
+    expect(await exists(join(work, "audio", "001.wav"))).toBe(true);
+
+    await rm(join(work, "audio"), { recursive: true, force: true });
+    await mkdir(join(work, "ref"), { recursive: true });
+    await writeFile(join(work, "ref", "me.wav"), makeWav(1));
+    const fake = await startFake();
+    const inner = fake.voices;
+    fake.voices = (request, index) => ({ ...inner(request, index), delayMs: 2000 });
+    await writeScript(oneSlide, REF_VOICE);
+    const result = await render(fake, [], { [ENV]: "1500" });
+    expect(result.code, result.stderr).toBe(0);
+    expect(fake.requests.map((r) => `${r.method} ${r.path}`)).toEqual([`GET ${HEALTH_PATH}`, "POST /v1/audio/voices", "POST /v1/audio/speech"]);
+    expect(await exists(join(work, "audio", "001.wav"))).toBe(true);
+  });
+
+  test("TTS-070: 応答の途中で壊れても、何も返さず壊れても tts-failed で途中で切れたと案内し、要求は1回", async () => {
+    await writeScript(oneSlide);
+    for (const mode of ["partial", "empty"] as const) {
+      const fake = await startFake(() => ({ break: mode }));
+      const result = await renderError(fake);
+      expect(result.code, mode).toBe(1);
+      expect(result.json.error.code, mode).toBe("tts-failed");
+      for (const part of ["途中で切れました", "スライド 1 の合成"]) expect(result.json.error.message, mode).toContain(part);
+      for (const part of ["起動していません", "つながっています"]) expect(result.json.error.message, mode).not.toContain(part);
+      expect(fake.speech(), mode).toHaveLength(1);
+    }
+  });
+
+  test("TTS-071: IRODORI_URL が http://127.0.0.1:1 だと tts-unavailable で、URL と起動していませんが入る", async () => {
+    await writeScript(oneSlide);
+    const result = await renderError("http://127.0.0.1:1");
+    expect(result.code).toBe(1);
+    expect(result.json.error.code).toBe("tts-unavailable");
+    expect(result.json.error.message).toContain("http://127.0.0.1:1");
+    expect(result.json.error.message).toContain("起動していません");
+  });
+
+  async function openError(fake: FakeIrodori, voice: unknown, timeouts: { healthTimeoutMs?: number; registerTimeoutMs?: number }, reference?: Awaited<ReturnType<typeof readIrodoriReference>>): Promise<CliError> {
+    const env = { IRODORI_URL: fake.url };
+    try {
+      const engine = await openIrodoriEngine(voice as never, { env, stderr: () => undefined, reference }, timeouts);
+      await engine.close?.();
+    } catch (error) {
+      return error as CliError;
+    }
+    throw new Error("誤りになるはずが、エンジンが開いた");
+  }
+
+  test("TTS-072: /health の待ち 200 ミリ秒で 1 秒遅れると tts-timeout で、/health の応答と 0.2 秒が入り環境変数は入らず、合成は0回", async () => {
+    const fake = await startFake();
+    fake.health = () => ({ json: { status: "ok" }, delayMs: 1000 });
+    const error = await openError(fake, { engine: "irodori" }, { healthTimeoutMs: 200 });
+    expect(error.code).toBe("tts-timeout");
+    expect(error.message).toContain("/health の応答");
+    expect(error.message).toContain("0.2 秒");
+    expect(error.message).not.toContain(ENV);
+    expect(fake.speech()).toHaveLength(0);
+  });
+
+  test("TTS-073: 登録の待ち 200 ミリ秒で 1 秒遅れると tts-timeout で、参照音声の登録と 0.2 秒が入り、登録1回・合成0回", async () => {
+    await mkdir(join(work, "ref"), { recursive: true });
+    await writeFile(join(work, "ref", "me.wav"), makeWav(1));
+    const voice = { engine: "irodori", reference: { path: "ref/me.wav", absolutePath: join(work, "ref", "me.wav") } };
+    const reference = await readIrodoriReference(voice as never);
+    const fake = await startFake();
+    fake.voices = () => ({ status: 201, json: {}, delayMs: 1000 });
+    const error = await openError(fake, voice, { registerTimeoutMs: 200 }, reference);
+    expect(error.code).toBe("tts-timeout");
+    expect(error.message).toContain("参照音声の登録");
+    expect(error.message).toContain("0.2 秒");
+    expect(error.message).not.toContain(ENV);
+    expect(fake.registrations()).toHaveLength(1);
+    expect(fake.speech()).toHaveLength(0);
+  });
+
+  test("TTS-074: 環境変数の読み方（未設定・空・0・-5・1.5・abc は 600 000、005000 は 5 000、巨大な値は 2 147 483 647）", () => {
+    expect(irodoriTimeoutMs({})).toBe(600_000);
+    for (const value of ["", "0", "-5", "1.5", "abc"]) expect(irodoriTimeoutMs({ [ENV]: value }), value).toBe(600_000);
+    expect(irodoriTimeoutMs({ [ENV]: "005000" })).toBe(5000);
+    expect(irodoriTimeoutMs({ [ENV]: "99999999999999999999" })).toBe(2_147_483_647);
+  });
+
+  test("TTS-075: 接続の設定のヘッダーの待ち・本文の待ちが待ちの最大で、connectTimeout を指定しない", () => {
+    const base = { timeoutMs: 600_000, healthTimeoutMs: 30_000, registerTimeoutMs: 60_000 };
+    for (const [timeoutMs, expected] of [[600_000, 600_000], [1500, 60_000], [900_000, 900_000]] as const) {
+      const options = irodoriAgentOptions({ ...base, timeoutMs });
+      expect(options.headersTimeout).toBe(expected);
+      expect(options.bodyTimeout).toBe(expected);
+      expect("connectTimeout" in options).toBe(false);
+    }
+  });
+
+  test("TTS-076: VOICEVOX・Gemini・資料の取得の待ちの定数が 300 000 ミリ秒より小さい", () => {
+    for (const value of [VOICEVOX_TIMEOUT_MS, GEMINI_TIMEOUT_MS, DECK_TIMEOUT_MS, SNAPSHOT_TIMEOUT_MS, SETTLE_TIMEOUT_MS]) expect(value).toBeLessThan(300_000);
+  });
+
+  test("TTS-077: 通信の失敗を時間切れ・つながらない・途中で切れたに分ける", () => {
+    const named = (name: string): Error => Object.assign(new Error("x"), { name });
+    const caused = (cause: unknown): Error => new Error("fetch failed", { cause });
+    const code = (c: string): Error => caused(Object.assign(new Error("x"), { code: c }));
+    expect(classifyIrodoriFailure(named("TimeoutError"))).toBe("timeout");
+    expect(classifyIrodoriFailure(caused(named("TimeoutError")))).toBe("timeout");
+    for (const c of ["UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT"]) expect(classifyIrodoriFailure(code(c)), c).toBe("timeout");
+    for (const c of ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH", "UND_ERR_CONNECT_TIMEOUT", "ERR_INVALID_URL"]) expect(classifyIrodoriFailure(code(c)), c).toBe("unavailable");
+    expect(classifyIrodoriFailure(Object.assign(new Error("x"), { code: "ERR_INVALID_URL" }))).toBe("unavailable");
+    const aggregate = Object.assign(new Error("x"), { errors: [Object.assign(new Error("y"), { code: "ECONNREFUSED" })] });
+    expect(classifyIrodoriFailure(caused(aggregate))).toBe("unavailable");
+    for (const message of ["bad port", "unknown scheme"]) expect(classifyIrodoriFailure(caused(new Error(message))), message).toBe("unavailable");
+    for (const c of ["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]) expect(classifyIrodoriFailure(code(c)), c).toBe("broken");
+    expect(classifyIrodoriFailure(new Error("x"))).toBe("broken");
+  });
+
+  test("TTS-078: README.md に BANGER2MOVIE_IRODORI_TIMEOUT_MS があり、禁じる語がない", async () => {
+    const readme = await readFile(join(repoRoot, "README.md"), "utf8");
+    expect(readme).toContain(ENV);
+    for (const absent of ["google cloud", "oauth", "youtube-client.json", "quota", "upload"]) expect(readme.toLowerCase(), absent).not.toContain(absent);
   });
 });

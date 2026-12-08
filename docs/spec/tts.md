@@ -183,7 +183,11 @@
 - 話し方なしのときは `irodori.style_caption` を入れない。
 - 参照音声がないとき、`voice` は `"none"` で送る。省くとサーバの既定の声の設定に左右されるため。参照音声があるときの `voice` と `irodori` の中身は、下の「参照音声」のとおり。
 - `stream_format` と、`irodori` のそのほかの項目（`seed`・`num_steps` など）は送らない。
-- 要求ごとのタイムアウトは、合成が 600 秒（初回のモデルの読み込みと、サーバの側の待ちを含むため）、`/health` が 30 秒、参照音声の登録が 60 秒。
+- 要求ごとのタイムアウトは、合成が 600 秒（初回のモデルの読み込みと、サーバの側の待ちを含むため）、`/health` が 30 秒、参照音声の登録が 60 秒。この待ちは、書いたとおりの長さで効く。
+  - 通信の層には、応答のヘッダーを待つ時間と本文を待つ時間に、それぞれ既定の上限（300 秒）がある。これに先に切られないよう、Irodori の要求（`/health`・参照音声の登録・合成）は、どれも1回の `render` で1つの接続の設定を通して送り、その設定のヘッダーの待ちと本文の待ちを、合成・`/health`・参照音声の登録の待ちのうち最も長いものにする（既定では 600 000 ミリ秒。合成の待ちを 1 500 ミリ秒にしたときは 60 000、900 000 にしたときは 900 000）。接続を始めるときの待ちは指定せず、通信の層の既定（10 秒）のままにする。
+  - 合成の待ちだけ、環境変数 `BANGER2MOVIE_IRODORI_TIMEOUT_MS`（ミリ秒）で変えられる（CPU で動かして遅いサーバで延ばすため、テストで縮めるため）。値が数字だけ（`0`〜`9`）で 1 以上のとき、その値を使う（先頭の `0` は許す。2 147 483 647 を超える値は 2 147 483 647 にする）。それ以外（未設定・空・`0`・負の数・小数・数字以外）は 600 000 として扱う。`/health` と参照音声の登録の待ちは変わらず、合成の待ちを縮めても一緒に縮まない。再試行の待ちの `BANGER2MOVIE_IRODORI_RETRY_WAIT_MS`（「誤りと再試行」）とは別で、掛け合わせない。
+  - `render` は、成功しても失敗しても、終わる前に Irodori への接続を閉じる。時間切れのあともサーバが応答を返し続けていても、その応答を待たずに終わる。
+- VOICEVOX・Gemini の要求と資料の取得（[fetch.md](fetch.md)）は、通信の層の既定の上限のまま送る。それぞれの要求ごとの待ち（120 秒・120 秒・30 秒）は、その上限（300 秒）より短くしておく。
 
 #### 参照音声
 
@@ -202,7 +206,7 @@
 - 登録した声はサーバの `voices/` に残る。CLI は消さず、置き換え（`PUT`）・削除（`DELETE`）の要求も送らない。ID を中身から決めるので、同じファイルは同じ ID になり、ID の接頭辞 `banger2movie-` で、人が手でサーバに置いた声とぶつからないようにする。
 - 知らせる行: 登録の要求の直前に、標準エラーに `参照音声を使います: <voice.reference に書かれたパス>。本人の許可がある声だけを使ってください` を、1回の `render` で1行だけ出す（登録を再試行しても1行）。`--json` のときも出し、標準出力は JSON 1つだけのまま。登録しない `render`（合成が要るスライドがない）では出さない。この行に `upload` の文字列は入れない。
 - 登録の誤りは次のとおり。どれも、合成を1回も頼まずに終了コード 1 で終わり、`audio/` に新しい音声を作らない。
-  - 接続を拒まれた、名前を解決できない、タイムアウトしたとき: 「誤りと再試行」の `tts-unavailable`（同じ `error.message`）。
+  - 通信の失敗（HTTP の応答を受け取れなかったとき）: 「誤りと再試行」の分け方のとおり、つながらなければ `tts-unavailable`、時間切れ（60 秒）なら `tts-timeout`、途中で切れたなら `tts-failed`。`error.message` も「誤りと再試行」のとおりで、対象は `参照音声の登録`。どれも再試行しない。
   - 503: 合成と同じ回数・待ち（最大 3 回、5・10・20 秒、`BANGER2MOVIE_IRODORI_RETRY_WAIT_MS`）で再試行し、同じ待ちの行を標準エラーに出す。再試行を使い切ったときは `tts-failed` で、`error.message` は `参照音声をサーバに登録できませんでした（HTTP 503）`。
   - 401・403: `tts-failed` で、`error.message` は合成のときと同じ `Irodori-TTS のサーバが認証を求めています（HTTP <状態コード>）。IRODORI_API_KEY を設定せずにサーバを起動してください`。
   - そのほかの 4xx・5xx（409 は上のとおり成功なので除く）: 再試行も置き換えの要求もせず、`tts-failed` で、`error.message` は `参照音声をサーバに登録できませんでした（HTTP <状態コード>）`。
@@ -216,7 +220,21 @@
 
 #### 誤りと再試行
 
-- 接続を拒まれた、名前を解決できない、タイムアウトしたときは、`/health` でも参照音声の登録でも合成の要求でも、再試行せずに終了コード 1、`error.code` が `tts-unavailable` で終わる。`error.message`（`--json` でないときは標準エラー）は `Irodori-TTS のサーバが起動していません。サーバを起動してから、もう一度実行してください（接続先: <URL>）。起動の例: uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088`。
+- 通信の失敗（HTTP の応答を最後まで受け取れなかったとき）は、`/health` でも参照音声の登録でも合成の要求でも、次の表で3つに分ける。表を上から順に当てはめ、最初に当たった種類にする。どの種類も、その要求を再試行せずに終了コード 1 で終わる。`/health` と参照音声の登録の失敗は、合成を1回も頼まずに終わる。
+
+  | 順 | 種類 | 当たるもの | `error.code` |
+  |---|---|---|---|
+  | 1 | 時間切れ | 要求ごとのタイムアウト（「呼び方」）で切れたとき（誤りそのもの、またはその `cause` の `name` が `TimeoutError`）。通信の層のヘッダーの待ち・本文の待ちで切れたとき（`cause.code` が `UND_ERR_HEADERS_TIMEOUT`・`UND_ERR_BODY_TIMEOUT`） | `tts-timeout` |
+  | 2 | つながらない | 接続を拒まれた、名前を解決できない、相手に届かない、接続を始める待ちを過ぎた、URL として使えない（`cause.code` が `ECONNREFUSED`・`ENOTFOUND`・`EAI_AGAIN`・`EHOSTUNREACH`・`ENETUNREACH`・`UND_ERR_CONNECT_TIMEOUT`・`ERR_INVALID_URL`、または誤りそのものの `code` が `ERR_INVALID_URL`）。送る前に拒まれる URL（`cause.message` が `bad port`・`unknown scheme`。例 `http://127.0.0.1:1`） | `tts-unavailable` |
+  | 3 | 途中で切れた・そのほか | 上のどれでもないもの（応答の途中で接続が切れた `UND_ERR_SOCKET`・`ECONNRESET`・`EPIPE` など） | `tts-failed` |
+
+  - `cause` は1段だけたどる。`cause` がいくつかの誤りをまとめたもの（`AggregateError`）のときは、その `code` と、中の誤り（`errors`）のどれかの `code` を見る。
+  - 上の2つに当たらない失敗を `tts-unavailable` にしない（サーバは動いているのに、起動を頼む案内になるため）。
+  - `error.message`（`--json` でないときは標準エラー）は種類ごとに次のとおり。`<対象>` は、合成が `スライド <番号> の合成`、`/health` が `/health の応答`、参照音声の登録が `参照音声の登録`。
+    - つながらない: `Irodori-TTS のサーバが起動していません。サーバを起動してから、もう一度実行してください（接続先: <URL>）。起動の例: uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088`。
+    - 時間切れ: `Irodori-TTS のサーバにはつながっていますが、<対象>が <N> 秒で終わりませんでした（接続先: <URL>）。サーバのログと負荷（CPU で動かすと遅くなります）を確かめてください。`。合成のときだけ、続けて `待ちを延ばすには BANGER2MOVIE_IRODORI_TIMEOUT_MS（ミリ秒）を設定してください` を足す。`<N>` は、その要求の待ちの秒数（ミリ秒 ÷ 1000）で、整数ならそのまま、そうでなければ小数第 1 位に丸める（600 000 ミリ秒は `600`、1 500 ミリ秒は `1.5`、200 ミリ秒は `0.2`）。
+    - 途中で切れた・そのほか: `Irodori-TTS のサーバとの通信が途中で切れました（<対象>。原因: <原因>）。サーバが落ちていないか、ログを確かめてください`。`<原因>` は `cause.code`、なければ `cause.message` の先頭 100 文字（コードポイントで数える）、`cause` がなければ誤りそのものの `message` の先頭 100 文字。
+  - 時間切れのあともサーバが合成を続けていることがあるが、CLI は取り消しの要求も、やり直しの要求も送らない。
 - `/health` が 4xx・5xx を返したときは、合成を1回も頼まずに終了コード 1、`error.code` が `tts-failed` で終わり、`error.message` に状態コードを入れる。
 - 合成の要求が 503 を返したとき（サーバがモデルを読み込み中か、合成の順番を待つ時間を過ぎた）だけ再試行する。再試行は最大 3 回（最初と合わせて最大 4 回の要求）。
   - 待ちは、再試行の 1・2・3 回目でそれぞれ 5・10・20 秒。`Retry-After` は読まない。
@@ -258,6 +276,7 @@
   - サーバの立て方: 公式の Aratako/Irodori-TTS-Server を手元で立てること（`uv sync` と、起動の例 `uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088`）。既定のポートは `8088`。`IRODORI_URL` か `banger2movie config set irodoriUrl <URL>` で指すこと。外に送らないのは接続先が自分のマシンのときだけで、ほかのマシンを指すと台本と参照音声が暗号化も認証もなしでそのマシンに送られること。モデルは初回に約 4.8GB を取ること。`sentencepiece` のビルドに `CMAKE_POLICY_VERSION_MINIMUM=3.5` が要ることがあること（2026-12-08 の Mac で。変わりうる）。サーバは `IRODORI_API_KEY` なしで立てること。確かめたのは 2026-12-08 の公式の README であること。
   - `voice` の例（`voice.engine: irodori` にする書き方、`voiceCaption`・`styleCaption`・`speed`）。声の説明には話し手の性質（年齢・性別・声の高さ）を、話し方には話す調子を書いて分けること。どちらも台本と分かれていて読み上げられないこと（`not read aloud`）。サーバのチェックポイントを変えたら `audio/` を消すか `voice.model` を変えること。
   - 台本の書き方: 口調は台本の語尾でなく `voice.styleCaption` に書くこと。固有名詞・英語・数字・記号の読みはモデルしだいなので、最初に 2〜3 枚だけ `render` して聞いて確かめ、おかしければ台本をひらがな・カタカナに書き直してから全部を作ること。
+  - 合成の待ち: 環境変数 `BANGER2MOVIE_IRODORI_TIMEOUT_MS`（ミリ秒）で合成の待ちを変えられること（既定は 600 秒。CPU で遅いときは延ばせる）を1文で。
   - 速さの目安: 約 7 秒の音声に初回は約 21 秒（Apple Silicon で `uv`、MPS）、公式の Docker の CPU では 6.9 秒の音声に約 140 秒（2026-12-08、環境による）。
   - 透かしとクレジット: 出力に `SilentCipher` の透かし（合成音声であることの印）が入り、サーバで SilentCipher のモデルを読めないときは入らないこと。説明欄の文章に `読み上げ: Irodori-TTS` が自動で入ること。
   - ライセンス: 上の「ライセンスと使い方の決まり」の事実（モデルは `MIT`）を、出典と確かめた日（2026-12-08）と一緒に書くこと。
@@ -289,7 +308,7 @@
 
 - `voicevox`: エンジンにつながるか（`tts-unavailable`）と話者（`speaker-not-found`）。
 - `gemini`: API キー（`gemini-api-key-missing`）、続けて声の名前（`speaker-not-found`）。どちらも API に要求する前に確かめる。`validate` は API キーを確かめない。
-- `irodori`: サーバにつながるか。1回の `render` で1回だけ `GET <URL>/health` を送り、本文は読まずに、2xx ならよいとする。つながらなければ `tts-unavailable`、4xx・5xx なら `tts-failed`（「Irodori-TTS」の「誤りと再試行」）。参照音声があるときは、続けて参照音声を1回だけ登録する（「Irodori-TTS」の「参照音声」）。`validate` はサーバにつながず、`IRODORI_URL` も読まない。
+- `irodori`: サーバにつながるか。1回の `render` で1回だけ `GET <URL>/health` を送り、本文は読まずに、2xx ならよいとする。つながらなければ `tts-unavailable`、30 秒で応答が終わらなければ `tts-timeout`、応答の途中で切れたときと 4xx・5xx のときは `tts-failed`（「Irodori-TTS」の「誤りと再試行」）。参照音声があるときは、続けて参照音声を1回だけ登録する（「Irodori-TTS」の「参照音声」）。`validate` はサーバにつながず、`IRODORI_URL` も読まない。
 
 ## 受け入れ条件
 
@@ -352,3 +371,14 @@
 - **TTS-065**: 模した Irodori が、初めての `voice_id` の `POST /v1/audio/voices` に 201、すでにある `voice_id` に 409 を返すとき、TTS-061 と同じ `script.yaml` を一度 `render` したあと、2枚目の台本だけを直して `--json` 付きで `render` すると、終了コード 0 で、`POST /v1/audio/voices` が1回（`voice_id` は1回目と同じ）、合成の要求が直した1枚の1回だけ届き、その本文の `voice` がその `voice_id` と等しく、`PUT`・`DELETE` と `/v1/audio/voices` への `GET` の要求がなく、標準エラーに `参照音声を使います` の行がちょうど1行出て、`登録できませんでした` の文字列が出ない。模した Irodori が `POST /v1/audio/voices` にいつも 409 を返すときも、初めての `render` は終了コード 0 で、`POST /v1/audio/voices` が1回、合成の要求が2回届き、`PUT` の要求がなく、`audio/` に WAV が2つできる
 - **TTS-066**: リポジトリの `README.md` に、`voice.engine: irodori`、`IRODORI_URL`、`irodoriUrl`、`voiceCaption`、`styleCaption`、`irodori_openai_tts`、`8088`、`5GB`、`Apple Silicon`、`uv sync`、`CMAKE_POLICY_VERSION_MINIMUM`、`SilentCipher`、`読み上げ: Irodori-TTS`、`MIT` の文字列があり、`google cloud`・`oauth`・`youtube-client.json`・`quota`・`upload`（大文字と小文字を区別しない）の文字列がない
 - **TTS-067**: リポジトリの `README.md` に、`voice.reference`、`permission`、`someone else's voice` の文字列があり、`voice.reference` の説明の同じ行に `permission` と `someone else's voice` がある（参照音声は本人の許可がある声だけに使い、他人の声を真似ないことの説明として）
+- **TTS-068**: `voice.engine: irodori`・`BANGER2MOVIE_IRODORI_TIMEOUT_MS=1500` で、模した Irodori が合成の要求に 10 秒遅れて WAV を返すとき、`--json` 付きの `render` が終了コード 1、`error.code` が `tts-timeout` になり、`error.message` に `つながっています`・`スライド 1 の合成`・`1.5 秒`・`BANGER2MOVIE_IRODORI_TIMEOUT_MS` が入り、`起動していません` が入らず、標準出力は JSON 1つだけになる。合成の要求は1回で、`audio/001.wav` ができず、`render` は始めてから 8 秒以内に終わる（模した Irodori の応答を待たない）。`--json` なしのときは、同じ文言が標準エラーに出る
+- **TTS-069**: `voice.engine: irodori`・`BANGER2MOVIE_IRODORI_TIMEOUT_MS=1500` で、模した Irodori が合成の要求に 0.3 秒遅れて WAV を返すとき、`render` が終了コード 0 で `audio/001.wav` ができる。参照音声（`voice.reference`）があり、模した Irodori が `POST /v1/audio/voices` に 2 秒遅れて 201 を返すときも、終了コード 0 で、`GET /health`・`POST /v1/audio/voices`・合成の要求がこの順に届き、`audio/001.wav` ができる
+- **TTS-070**: `voice.engine: irodori` で、模した Irodori が合成の要求に、ヘッダーと本文の一部を返したあと接続を壊すとき、また何も返さずに接続を壊すとき、それぞれ `--json` 付きの `render` が終了コード 1、`error.code` が `tts-failed` になり、`error.message` に `途中で切れました` と `スライド 1 の合成` が入り、`起動していません` と `つながっています` が入らない。合成の要求はどちらも1回になる
+- **TTS-071**: `voice.engine: irodori` で `IRODORI_URL` が `http://127.0.0.1:1` のとき、`--json` 付きの `render` が終了コード 1、`error.code` が `tts-unavailable` になり、`error.message` に `http://127.0.0.1:1` と `起動していません` が入る
+- **TTS-072**: Irodori のエンジンを `/health` の待ち 200 ミリ秒で作り、模した Irodori が `GET /health` に 1 秒遅れて返すとき、前提の確認が `error.code` `tts-timeout` の誤りになり、`error.message` に `/health の応答` と `0.2 秒` が入り、`BANGER2MOVIE_IRODORI_TIMEOUT_MS` が入らない。模した Irodori への合成の要求は0回になる
+- **TTS-073**: Irodori のエンジンを参照音声の登録の待ち 200 ミリ秒で作り、模した Irodori が `POST /v1/audio/voices` に 1 秒遅れて返すとき、参照音声の登録が `error.code` `tts-timeout` の誤りになり、`error.message` に `参照音声の登録` と `0.2 秒` が入り、`BANGER2MOVIE_IRODORI_TIMEOUT_MS` が入らない。`POST /v1/audio/voices` は1回で、合成の要求は0回になる
+- **TTS-074**: `BANGER2MOVIE_IRODORI_TIMEOUT_MS` が未設定・空・`0`・`-5`・`1.5`・`abc` のとき、合成の待ちが 600 000 ミリ秒、`005000` のとき 5 000 ミリ秒、`99999999999999999999` のとき 2 147 483 647 ミリ秒になる
+- **TTS-075**: Irodori の接続の設定が、合成・`/health`・参照音声の登録の待ちが 600 000・30 000・60 000 ミリ秒のとき、ヘッダーの待ちと本文の待ち（`headersTimeout`・`bodyTimeout`）を 600 000 にし、合成の待ちが 1 500 のとき 60 000、900 000 のとき 900 000 にし、どのときも接続を始めるときの待ち（`connectTimeout`）を指定しない
+- **TTS-076**: VOICEVOX の要求・Gemini の要求・資料の取得の待ちの定数が、どれも 300 000 ミリ秒より小さい
+- **TTS-077**: Irodori の通信の失敗を分ける処理に、`name` が `TimeoutError` の誤り、`cause` の `name` が `TimeoutError` の誤り、`cause.code` が `UND_ERR_HEADERS_TIMEOUT`・`UND_ERR_BODY_TIMEOUT` の誤りを渡すと時間切れになる。`cause.code` が `ECONNREFUSED`・`ENOTFOUND`・`EAI_AGAIN`・`EHOSTUNREACH`・`ENETUNREACH`・`UND_ERR_CONNECT_TIMEOUT`・`ERR_INVALID_URL` の誤り、誤りそのものの `code` が `ERR_INVALID_URL` の誤り、`cause` が `errors` に `code` `ECONNREFUSED` の誤りを持つ `AggregateError` の誤り、`cause.message` が `bad port`・`unknown scheme` の誤りを渡すとつながらないになる。`cause.code` が `UND_ERR_SOCKET`・`ECONNRESET`・`EPIPE` の誤りと、`cause` のない `Error` を渡すと途中で切れた・そのほかになる
+- **TTS-078**: リポジトリの `README.md` に `BANGER2MOVIE_IRODORI_TIMEOUT_MS` の文字列があり、`google cloud`・`oauth`・`youtube-client.json`・`quota`・`upload`（大文字と小文字を区別しない）の文字列がない

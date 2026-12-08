@@ -2,6 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Frame, Page } from "puppeteer-core";
 import { CliError } from "../errors.js";
+import { timeoutMsFrom } from "../timeout.js";
 import { slideFileName } from "./draft.js";
 
 /**
@@ -27,14 +28,9 @@ export const SNAPSHOT_TIMEOUT_MS = 10_000;
 /** 読み込みを待つ上限を変える環境変数（ミリ秒、1以上の整数）。 */
 export const SNAPSHOT_TIMEOUT_ENV = "BANGER2MOVIE_SNAPSHOT_TIMEOUT_MS";
 
-/** setTimeout が扱える最大の待ち（これを超えるとすぐに時間切れになるため、ここで止める）。 */
-const MAX_TIMER_MS = 2_147_483_647;
-
 /** 読み込みを待つ上限。環境変数が1以上の整数でなければ既定の 10 秒にする。 */
 export function snapshotTimeoutMs(env: NodeJS.ProcessEnv): number {
-  const value = env[SNAPSHOT_TIMEOUT_ENV];
-  if (value === undefined || !/^[0-9]+$/.test(value) || Number(value) < 1) return SNAPSHOT_TIMEOUT_MS;
-  return Math.min(Number(value), MAX_TIMER_MS);
+  return timeoutMsFrom(env[SNAPSHOT_TIMEOUT_ENV], SNAPSHOT_TIMEOUT_MS);
 }
 
 /** 描く前に、ストップの数が画像の名前に収まるかを確かめる。 */

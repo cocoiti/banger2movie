@@ -104,6 +104,29 @@ describe("CI", () => {
     expect(typesNode.flatMap((rule) => rule["update-types"] ?? [])).toContain("version-update:semver-major");
   });
 
+  test("OPS-012: operations.md の環境変数の表に BANGER2MOVIE_IRODORI_TIMEOUT_MS の行があり、領域が tts.md", async () => {
+    const text = await readFile(join(specDir, "operations.md"), "utf8");
+    const row = text.split("\n").find((line) => line.startsWith("|") && line.includes("`BANGER2MOVIE_IRODORI_TIMEOUT_MS`"));
+    expect(row).toBeDefined();
+    expect(row).toContain("tts.md");
+  });
+
+  test("OPS-013: undici が dependencies にあり 7 系で、ロックの engines.node の最低版が 22.12.0 以下、Dependabot が undici のメジャーを無視する", async () => {
+    const pkg = JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8")) as { dependencies?: Record<string, string> };
+    const range = pkg.dependencies?.undici;
+    expect(range).toBeDefined();
+    expect(majorOf(range)).toBe(7);
+    const lock = JSON.parse(await readFile(join(repoRoot, "package-lock.json"), "utf8")) as { packages: Record<string, { engines?: { node?: string } }> };
+    const min = /(\d+)\.(\d+)\.(\d+)/.exec(lock.packages["node_modules/undici"]?.engines?.node ?? "");
+    expect(min).not.toBeNull();
+    const [a, b, c] = [Number(min![1]), Number(min![2]), Number(min![3])];
+    expect(a * 1e6 + b * 1e3 + c).toBeLessThanOrEqual(22 * 1e6 + 12 * 1e3);
+    const dependabot = parse(await readFile(join(repoRoot, ".github", "dependabot.yml"), "utf8")) as Dependabot;
+    const npm = (dependabot.updates ?? []).find((update) => update["package-ecosystem"] === "npm");
+    const rules = (npm?.ignore ?? []).filter((rule) => rule["dependency-name"] === "undici");
+    expect(rules.flatMap((rule) => rule["update-types"] ?? [])).toContain("version-update:semver-major");
+  });
+
   test("OPS-002: ワークフローのどのファイルにも secrets. がない", async () => {
     const files = await workflowFiles();
     expect(files).not.toEqual([]);
