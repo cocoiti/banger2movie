@@ -37,7 +37,7 @@
 - `@types/node` は最低版のメジャー（22 系）に合わせ、最低版にない API を型の上で使えないようにする。`.github/dependabot.yml` の npm の設定で、`@types/node` のメジャーの更新を無視する（`ignore` に `version-update:semver-major`）。最低版を上げるときに、`engines` と一緒に人が上げる。
 - ワークフローは `secrets` を参照しない。テストは API のキーなしで通る。
 - 受け入れテストは実際の Gemini API に接続しない。Gemini を使うテストは `BANGER2MOVIE_GEMINI_API_URL` を模したサーバー（または接続できない先）に向け、子プロセスには本物の `GEMINI_API_KEY` を渡さず、テストが決めたダミーの値（例 `test-dummy-key`）だけを渡す。
-- 受け入れテストは実際の Irodori-TTS のサーバに接続せず、モデルも落とさない。Irodori-TTS を使うテストは `IRODORI_URL` を模したサーバー（または接続できない先）に向ける。
+- 受け入れテストは実際の Irodori-TTS のサーバに接続せず、モデルも落とさない。Irodori-TTS を使うテストは `IRODORI_URL` を模したサーバー（または接続できない先）に向ける。参照音声のテストに使う音声は、テストが作る無音か合成の WAV だけにし、実在の人の声のファイルをリポジトリに置かない。
 
 ### 受け入れ条件と受け入れテストの対応
 
