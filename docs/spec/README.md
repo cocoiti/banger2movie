@@ -63,6 +63,7 @@ banger2movie render <dir>  → 台本から音声と動画（video.mp4）を作�
 | VIDEO-017 | 同じ決定で `render` の終わりの案内が変わり、新しい ID（VIDEO-022）にした |
 | SKILL-007・SKILL-014・SKILL-015 | 同じ決定でスキルの中身が変わり、新しい ID（SKILL-016・SKILL-017・SKILL-018）にした |
 | SKILL-021 | Irodori-TTS の時間切れ（`tts-timeout`）のときの案内をスキルの中身に足し、新しい ID（SKILL-022）にした |
+| TTS-057・TTS-063 | Irodori のキーに seed を足して並びが変わったので、新しい ID（TTS-081・TTS-082）にした |
 | TTS-021・TTS-022・TTS-023・TTS-030・TTS-031・TTS-032・TTS-034・TTS-037 | Gemini の送り方を Interactions API の `speech_metadata.style` に変え、429 の待ちを変えたので、新しい ID（TTS-038〜TTS-049）にした |
 
 ## 受け入れテストとの対応
