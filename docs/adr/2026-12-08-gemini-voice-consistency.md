@@ -22,14 +22,15 @@ related: [docs/spec/tts.md, docs/spec/skill.md, skill/SKILL.md, README.md]
 ## 決定
 
 - Gemini の声の揺れは CLI で抑えない。SPEC（tts.md の「声のそろい方」）・README・SKILL で、揺れうること、使い方（`voice.instruction` を空か短い 1 句にして全スライドで同じにする）、揺れが気になるときの選び方（`voicevox`、seed を固定して送る `irodori`）、1 枚だけ直すとその 1 枚の調子が変わりうること（全部を同じ回で作り直すなら `audio/` を消す）を案内する。
-- 要求の本文に `seed`・`temperature` を足さない。`previous_interaction_id` で前のスライドの回を引き継がない。声を作る API（`POST /v1beta/voices`）を使わない。キー・要求の本文・再試行・音声のキーは変えない。コード・設定・`script.yaml` の項目は足さない。
+- 要求の本文に `seed`・`temperature` を足さない。`previous_interaction_id` で前のスライドの回を引き継がない。キー・要求の本文・再試行・音声のキーは変えない。コード・設定・`script.yaml` の項目は足さない。
+- 人間の決定（2026-12-08、Issue #68。portfolio-manager 経由）: Gemini の声を作る機能（`POST /v1beta/voices` の声の設計・声の複製）は banger2movie に入れない。声をそろえたい人には `voicevox` か、seed を固定して送る `irodori` を勧める。
 
 ## 却下した案
 
 - (a) 全スライドを 1 要求で作って分ける: 文書に長さの上限がなく、分ける位置を知る手がなく（文書の助言は逆に短く分ける）、1 枚直すと全部作り直しになる。
 - (b) `previous_interaction_id` で前のスライドの回を引き継ぐ: 引き継ぐのは会話の履歴だけで、音声が声の文脈として効くと文書にない。`speech_config` は引き継がれず、1 枚だけの作り直しが前の回に依存する。
 - (c) 要求に `seed`・`temperature` を足す: TTS の文書になく、効くかも分からない。本物で確かめるまで送らない。
-- (d) 声を作る API を使う: 費用・複製の同意・保存した声の期限・無料枠で使えるかが絡む方向の判断なので、この決定ではやらず、人に確かめる。おすすめは、Irodori の seed の結果と下の測定を見てから、足すなら別の Issue にすること。
+- (d) 声を作る API（`POST /v1beta/voices`）で声の ID を作り、全スライドで使う: 人間の決定で入れない。理由は、作った声が Google 側に残ること、保存に期限があること（保存する声は最後に使ってから 1 年、保存しない鍵は 7 日）、費用（無料枠で使えるかが文書にない）、声の複製は本人の同意が要ること。
 
 ## 影響
 
