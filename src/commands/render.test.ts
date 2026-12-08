@@ -9,7 +9,7 @@ import type { StopSignal } from "../stop.js";
 import { audioResponse, DUMMY_GEMINI_KEY, INTERACTIONS_PATH, sendJson, sentContent, silentPcm, startFakeGemini, type FakeGemini } from "../tts/test-gemini.js";
 import { irodoriWav, SPEECH_PATH, startFakeIrodori, VOICES_PATH, type FakeIrodori } from "../tts/test-irodori.js";
 import { startFakeVoicevox, synthesisCount, type FakeVoicevox } from "../tts/test-voicevox.js";
-import { isAlive, readPid, writeFakeFfmpeg, writesLastArg, writesPidAndWaits } from "../video/test-ffmpeg.js";
+import { WAIT, isAlive, waitForPid, writeFakeFfmpeg, writesLastArg, writesPidAndWaits } from "../video/test-ffmpeg.js";
 
 let dir: string;
 let bin: string;
@@ -231,7 +231,7 @@ describe("render（シグナルで止められたとき）", () => {
     const pidFile = join(bin, "pid");
     const waiting = await writeFakeFfmpeg(bin, writesPidAndWaits(pidFile), "waiting-ffmpeg");
     const running = exec(["render", dir, "--json"], { VOICEVOX_URL: fake.url, FFMPEG_PATH: waiting });
-    const pid = await vi.waitFor(() => readPid(pidFile));
+    const pid = await waitForPid(pidFile);
     sendSignal?.("SIGINT");
     const { code, stdout } = await running;
     expect(code).toBe(130);
@@ -247,7 +247,7 @@ describe("render（シグナルで止められたとき）", () => {
     // 合成の要求に応答を返さない。
     fake.synthesis = () => {};
     const running = exec(["render", dir, "--json"]);
-    await vi.waitFor(() => expect(synthesisCount(fake)).toBe(1));
+    await vi.waitFor(() => expect(synthesisCount(fake)).toBe(1), WAIT);
     sendSignal?.("SIGTERM");
     const { code, stdout } = await running;
     expect(code).toBe(143);
@@ -260,7 +260,7 @@ describe("render（シグナルで止められたとき）", () => {
     await writeScript(TWO_SLIDES);
     fake.synthesis = () => {};
     const running = exec(["render", dir]);
-    await vi.waitFor(() => expect(synthesisCount(fake)).toBe(1));
+    await vi.waitFor(() => expect(synthesisCount(fake)).toBe(1), WAIT);
     sendSignal?.("SIGTERM");
     sendSignal?.("SIGINT");
     expect((await running).code).toBe(143);
@@ -269,7 +269,7 @@ describe("render（シグナルで止められたとき）", () => {
   test("render が終わったら、シグナルを受けるのをやめる", async () => {
     await writeScript(TWO_SLIDES);
     const running = exec(["render", dir]);
-    await vi.waitFor(() => expect(sendSignal).toBeDefined());
+    await vi.waitFor(() => expect(sendSignal).toBeDefined(), WAIT);
     expect((await running).code).toBe(0);
     expect(sendSignal).toBeUndefined();
   });

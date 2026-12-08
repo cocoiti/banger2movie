@@ -1,7 +1,11 @@
 import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { vi } from "vitest";
 
 /** 単体テスト用の模した ffmpeg（sh のスクリプト）。 */
+
+/** `vi.waitFor` の待ち。既定の 1 秒だと、手元の負荷でシェルの起動が間に合わず落ちる。`testTimeout`（vitest.config.ts）より短くする。 */
+export const WAIT = { timeout: 10_000, interval: 20 };
 
 /** 最後の引数（出力のファイル）に `content` を書いて 0 で終わる本体。 */
 export function writesLastArg(content = "video"): string {
@@ -21,7 +25,12 @@ export function writesPidAndWaits(pidFile: string): string {
   return `echo $$ > '${pidFile}'\nexec sleep 60\n`;
 }
 
-/** `pidFile` に書かれた pid。まだ書かれていなければ誤りを投げる（`vi.waitFor` で待つ）。 */
+/** `pidFile` に pid が書かれるまで待って、その pid を返す。 */
+export function waitForPid(pidFile: string): Promise<number> {
+  return vi.waitFor(() => readPid(pidFile), WAIT);
+}
+
+/** `pidFile` に書かれた pid。まだ書かれていなければ誤りを投げる（`waitForPid` が待つ）。 */
 export async function readPid(pidFile: string): Promise<number> {
   const pid = Number((await readFile(pidFile, "utf8")).trim());
   if (!Number.isInteger(pid) || pid <= 0) throw new Error(`pid がまだ書かれていません: ${pidFile}`);
