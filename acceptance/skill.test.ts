@@ -166,6 +166,21 @@ describe("skill install の Gemini の指示の書き方", () => {
   });
 });
 
+describe("skill install の参照音声の決まり", () => {
+  test("SKILL-020: voice.reference・人に確かめずに書かない・許可・他人の声を真似ない・voiceCaption で代える・作業フォルダの中・サーバに登録が書かれ、upload がない", async () => {
+    const text = await installedSkill();
+    expect(text).toContain("`voice.reference`");
+    expect(text).toMatch(/人に確かめ[^\n]*(書かない|書いてはいけ)|(書かない|書いてはいけ)[^\n]*人に確かめ|人に確かめずに[^\n]*書かない/);
+    expect(text).toContain("許可");
+    expect(text).toContain("他人の声");
+    expect(text).toContain("真似");
+    expect(text).toMatch(/`voice\.voiceCaption`[^\n]*代え|代え[^\n]*`voice\.voiceCaption`/);
+    expect(text).toMatch(/作業フォルダ[^\n]*(中|内)[^\n]*置/);
+    expect(text).toContain("サーバに登録");
+    expect(text).not.toContain("upload");
+  });
+});
+
 describe("skill uninstall", () => {
   test("SKILL-005: 入れたあと外すと、スキルのフォルダがなくなる", async () => {
     await installedSkill();
