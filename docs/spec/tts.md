@@ -255,7 +255,7 @@
 
 - リポジトリの `README.md`（英語）に、次を書く。[video.md](video.md) の VIDEO-023 が禁じる語は書かない（参照音声をサーバに送ることは `register` か `send` と書く）。
   - エンジンの比べ表の Irodori-TTS の列: 要るもの（Python・`uv`・約 5GB のモデル（`5GB`）・GPU か `Apple Silicon`。CPU でも動くが遅い。2026-12-08 に Apple Silicon（MPS）で合成できたこと）、料金がないこと、手元で動き外に送らないこと、声を声の説明・参照音声で決めること、クレジット `読み上げ: Irodori-TTS`。
-  - サーバの立て方: 公式の Aratako/Irodori-TTS-Server を手元で立てること（`uv sync` と、起動の例 `uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088`）。既定のポートは `8088`。`IRODORI_URL` か `banger2movie config set irodoriUrl <URL>` で指すこと。モデルは初回に約 4.8GB を取ること。`sentencepiece` のビルドに `CMAKE_POLICY_VERSION_MINIMUM=3.5` が要ることがあること（2026-12-08 の Mac で。変わりうる）。サーバは `IRODORI_API_KEY` なしで立てること。確かめたのは 2026-12-08 の公式の README であること。
+  - サーバの立て方: 公式の Aratako/Irodori-TTS-Server を手元で立てること（`uv sync` と、起動の例 `uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088`）。既定のポートは `8088`。`IRODORI_URL` か `banger2movie config set irodoriUrl <URL>` で指すこと。外に送らないのは接続先が自分のマシンのときだけで、ほかのマシンを指すと台本と参照音声が暗号化も認証もなしでそのマシンに送られること。モデルは初回に約 4.8GB を取ること。`sentencepiece` のビルドに `CMAKE_POLICY_VERSION_MINIMUM=3.5` が要ることがあること（2026-12-08 の Mac で。変わりうる）。サーバは `IRODORI_API_KEY` なしで立てること。確かめたのは 2026-12-08 の公式の README であること。
   - `voice` の例（`voice.engine: irodori` にする書き方、`voiceCaption`・`styleCaption`・`speed`）。声の説明には話し手の性質（年齢・性別・声の高さ）を、話し方には話す調子を書いて分けること。どちらも台本と分かれていて読み上げられないこと（`not read aloud`）。サーバのチェックポイントを変えたら `audio/` を消すか `voice.model` を変えること。
   - 台本の書き方: 口調は台本の語尾でなく `voice.styleCaption` に書くこと。固有名詞・英語・数字・記号の読みはモデルしだいなので、最初に 2〜3 枚だけ `render` して聞いて確かめ、おかしければ台本をひらがな・カタカナに書き直してから全部を作ること。
   - 速さの目安: 約 7 秒の音声に初回は約 21 秒（Apple Silicon で `uv`、MPS）、公式の Docker の CPU では 6.9 秒の音声に約 140 秒（2026-12-08、環境による）。

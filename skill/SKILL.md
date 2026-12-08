@@ -55,7 +55,7 @@ banger.page の資料の URL か、手元の banger の資料のフォルダか�
 - 人が声やエンジンを指定したら、それに従う。下書きの段階なら `banger2movie fetch <資料> --engine <voicevox|gemini> --speaker <声の名前>`（Irodori-TTS なら `banger2movie fetch <資料> --engine irodori`。`--speaker` は付けない）で指定し、取ったあとなら `script.yaml` の `voice`（`engine`・`speaker` など）を直す。
 - 指定がなければ VOICEVOX（`voice.engine` を書かない）にする。
 - `gemini` を選ぶときは、環境変数 `GEMINI_API_KEY` が設定されているかを `render` の前に確かめる（値は出力しない）。ないときは `render` する前に、人にキーの設定を頼む。選ぶ前に、次のことをそのまま人に伝え、了承を得てから `voice.engine` を `gemini` にする: Gemini の呼び出しには料金がかかることがある、台本の文（`narration`）と `voice.instruction` が Google に送られる、無料枠では送った文が Google の製品の改善に使われうる（有料枠とは扱いが違う）。機密の資料なら VOICEVOX（手元で動き、外に送らない）を勧める。`render` が `gemini-api-key-missing` で止まったときも、人にキーの設定を頼み、設定してもらってから実行し直す。
-- `irodori`（Irodori-TTS。手元のサーバで動き、外に送らず、料金もない）を勧めるのは、外に送りたくない・料金を避けたいときで、VOICEVOX より自然な声がほしいとき、または声を説明の文（`voice.voiceCaption`）で決めたいとき。
+- `irodori`（Irodori-TTS。料金はなく、接続先が手元のサーバ（既定の `127.0.0.1`）のときは外に送らない）を勧めるのは、外に送りたくない・料金を避けたいときで、VOICEVOX より自然な声がほしいとき、または声を説明の文（`voice.voiceCaption`）で決めたいとき。
   - 選ぶ前に、次のことをそのまま人に伝え、了承を得てから `voice.engine` を `irodori` にする: Python と uv が要る、モデルに約 5GB の空きが要る、GPU か Apple Silicon が要る（CPU でも動くが遅い）、サーバは人が自分で立てる、初回はモデルを取って読み込むので遅い。
   - `render` が `tts-unavailable` で止まったときは、Irodori-TTS のサーバが起動していない。`error.message` にある接続先と起動の例を人に示して、サーバの起動を頼み、起動してもらってから実行し直す。あなたはサーバを起動しない（重いモデルを人の許可なく読み込まないため）。
   - 台本の書き方は上の「台本の書き方」の `irodori`、参照音声は下の「参照音声の決まり」に従う。
