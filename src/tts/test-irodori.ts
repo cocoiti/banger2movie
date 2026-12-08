@@ -1,0 +1,68 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { makeWav } from "./test-wav.js";
+
+/** 単体テスト用の模した Irodori-TTS のサーバ（`/health` と `/v1/audio/speech`）。受けた要求を記録する。 */
+
+export interface FakeIrodoriRequest {
+  method: string;
+  /** path と query（例 `/v1/audio/speech`）。 */
+  url: string;
+  headers: IncomingMessage["headers"];
+  body: string;
+}
+
+export interface FakeIrodori {
+  url: string;
+  requests: FakeIrodoriRequest[];
+  /** `path` への要求。 */
+  to(path: string): FakeIrodoriRequest[];
+  /**
+   * 合成の要求への応答を差し替える。`index` は0から数えた合成の要求の番号。省けば 24000 Hz・モノラル・16 bit で 1.5 秒の WAV を返す。
+   */
+  respond?: (res: ServerResponse, index: number) => void;
+  /** `/health` への応答を差し替える。省けば 200 と `{"status": "ok"}` を返す。 */
+  health?: (res: ServerResponse) => void;
+  close(): Promise<void>;
+}
+
+export const HEALTH_PATH = "/health";
+export const SPEECH_PATH = "/v1/audio/speech";
+
+/** 24000 Hz・モノラル・16 bit で `seconds` 秒の無音の WAV。 */
+export function irodoriWav(seconds: number): Uint8Array {
+  return makeWav({ sampleRate: 24000, channels: 1, bitsPerSample: 16, seconds });
+}
+
+export async function startFakeIrodori(): Promise<FakeIrodori> {
+  const fake: FakeIrodori = {
+    url: "",
+    requests: [],
+    to: (path) => fake.requests.filter((request) => request.url === path),
+    close: () => {
+      server.closeAllConnections();
+      return new Promise((resolve) => server.close(() => resolve()));
+    },
+  };
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    let body = "";
+    req.setEncoding("utf8").on("data", (chunk: string) => (body += chunk));
+    req.on("end", () => {
+      const url = req.url ?? "";
+      const index = fake.to(url).length;
+      fake.requests.push({ method: req.method ?? "", url, headers: req.headers, body });
+      if (url === HEALTH_PATH) {
+        if (fake.health !== undefined) fake.health(res);
+        else res.setHeader("content-type", "application/json").end(JSON.stringify({ status: "ok" }));
+      } else if (url === SPEECH_PATH) {
+        if (fake.respond !== undefined) fake.respond(res, index);
+        else res.setHeader("content-type", "audio/wav").end(irodoriWav(1.5));
+      } else {
+        res.writeHead(404).end();
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  fake.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return fake;
+}

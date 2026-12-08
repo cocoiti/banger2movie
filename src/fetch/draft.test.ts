@@ -91,6 +91,19 @@ describe("formatDraftScript", () => {
     expect(formatDraftScript(INFO, STOPS, draftVoice("gemini", undefined))).toContain("speed: 1.0");
   });
 
+  test("irodori の voice は engine・speed・voiceCaption・styleCaption の順で、speaker・style を書かない", () => {
+    const text = formatDraftScript(INFO, STOPS, draftVoice("irodori", undefined));
+    expect(text).toContain(
+      "voice:\n  engine: irodori\n  speed: 1.0\n  voiceCaption: 落ち着いた、聞き取りやすい女性の声\n  styleCaption: 穏やかに、はっきりと話す\nslides:",
+    );
+    expect(parse(text).voice).toEqual({
+      engine: "irodori",
+      speed: 1,
+      voiceCaption: "落ち着いた、聞き取りやすい女性の声",
+      styleCaption: "穏やかに、はっきりと話す",
+    });
+  });
+
   test("改行を含む文字列はブロックの形（|）で書き、読み直すと同じになる", () => {
     const text = formatDraftScript(INFO, [{ text: "  字下げ\n二行目\n", notes: "a\n\nb", overview: false }]);
     expect(text).toMatch(/text: \|/);

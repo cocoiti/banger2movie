@@ -4,8 +4,11 @@ import { dirname, join } from "node:path";
 import { Document, isMap, parseDocument } from "yaml";
 import { CliError, ExitCode, UsageError } from "./errors.js";
 
-/** 設定のキー（docs/spec/cli.md の「設定」）。API のキーは置かない（Gemini の API キーは環境変数だけから読む）。 */
-export const CONFIG_KEYS = ["username", "voicevoxUrl", "geminiModel"] as const;
+/**
+ * 設定のキー（docs/spec/cli.md の「設定」）。API のキーは置かない（Gemini の API キーは環境変数だけから読み、Irodori-TTS は API キーを扱わない）。
+ * Irodori-TTS のモデルのためのキーもない。
+ */
+export const CONFIG_KEYS = ["username", "voicevoxUrl", "geminiModel", "irodoriUrl"] as const;
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 export type Config = Partial<Record<ConfigKey, string>>;
 

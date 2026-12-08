@@ -65,7 +65,7 @@ related: [docs/spec/video.md, src/render.ts]
 | fetch | 2 | [index/fetch.md](index/fetch.md) |
 | operations | 3 | [index/operations.md](index/operations.md) |
 | snapshot | 2 | [index/snapshot.md](index/snapshot.md) |
-| tts | 1 | [index/tts.md](index/tts.md) |
+| tts | 2 | [index/tts.md](index/tts.md) |
 | video | 1 | [index/video.md](index/video.md) |
 | （置き換え済み・廃止・取り下げ） | 7 | [index/inactive.md](index/inactive.md) |
 <!-- adr-index:end -->

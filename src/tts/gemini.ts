@@ -3,6 +3,7 @@ import { configPath, readConfig } from "../config.js";
 import { CliError, ExitCode } from "../errors.js";
 import type { GeminiVoice, Voice } from "../script.js";
 import { SpeakerNotFoundError, type EngineContext, type Speaker, type Speech, type TtsEngine } from "./engine.js";
+import { DEFAULT_MS_PER_SECOND, retryMsPerSecond } from "./retry.js";
 import { pcmToWav, wavDuration } from "./wav.js";
 
 /**
@@ -38,7 +39,6 @@ const RATE_LIMIT_MARGIN = 1;
 const RATE_LIMIT_WAIT_LIMIT = 65;
 /** 話し方を台本と分けて送る形の版。話し方が空でないときだけ音声のキーに入れる。 */
 export const GEMINI_STYLE_KEY_VERSION = "speech-metadata-v1";
-const DEFAULT_MS_PER_SECOND = 1000;
 
 /**
  * 使える声の名前。Google の公式の文書（Gemini API の音声生成の「Voice options」）の一覧を固定の表として持つ。
@@ -96,14 +96,6 @@ export async function geminiKeyParts(voice: GeminiVoice, env: NodeJS.ProcessEnv)
 export function resolveGeminiOrigin(env: NodeJS.ProcessEnv): string {
   const fromEnv = env[GEMINI_API_URL_ENV];
   return fromEnv !== undefined && fromEnv !== "" ? fromEnv.replace(/\/+$/, "") : GEMINI_DEFAULT_ORIGIN;
-}
-
-/** 「1 秒に当たるミリ秒」。環境変数が正の整数ならそれ、なければ 1000。 */
-export function retryMsPerSecond(env: NodeJS.ProcessEnv): number {
-  const value = env[GEMINI_RETRY_WAIT_MS_ENV];
-  if (value === undefined || !/^\d+$/.test(value)) return DEFAULT_MS_PER_SECOND;
-  const ms = Number(value);
-  return Number.isSafeInteger(ms) && ms > 0 ? ms : DEFAULT_MS_PER_SECOND;
 }
 
 /**
@@ -167,7 +159,7 @@ export async function openGeminiEngine(voice: GeminiVoice, context: EngineContex
     origin: resolveGeminiOrigin(context.env),
     model: await resolveGeminiModel(voice, context.env),
     apiKey,
-    msPerSecond: retryMsPerSecond(context.env),
+    msPerSecond: retryMsPerSecond(context.env, GEMINI_RETRY_WAIT_MS_ENV),
     stderr: context.stderr,
   });
 }

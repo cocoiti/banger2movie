@@ -62,8 +62,10 @@ export type DraftVoice = Readonly<Record<string, string | number>>;
 /**
  * fetch の `--engine`・`--speaker` から下書きの `voice` を決める（docs/spec/script.md の「fetch が作る下書き」）。
  * `gemini` では `style` を書かず、`voicevox` では `--speaker` だけを差し替える。
+ * `irodori` には話者の名前がないので、`speaker` は書かない（`--speaker` との組み合わせは fetch が使い方の誤りにする）。
  */
 export function draftVoice(engine: TtsEngineName | undefined, speaker: string | undefined): DraftVoice {
+  if (engine === "irodori") return { ...DEFAULTS.irodoriVoice };
   if (engine === "gemini") return { ...DEFAULTS.geminiVoice, ...(speaker === undefined ? {} : { speaker }) };
   return { ...DEFAULTS.voice, ...(speaker === undefined ? {} : { speaker }) };
 }

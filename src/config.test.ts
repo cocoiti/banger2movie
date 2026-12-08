@@ -62,6 +62,14 @@ describe("readConfig と writeConfigValue", () => {
     expect(isConfigKey("geminiApiKey")).toBe(false);
   });
 
+  test("irodoriUrl も書いて読み戻せ、Irodori の API キーとモデルの設定のキーはない", async () => {
+    const path = join(dir, "config.yaml");
+    await writeConfigValue(path, "irodoriUrl", "http://127.0.0.1:1");
+    expect(await readConfig(path)).toEqual({ irodoriUrl: "http://127.0.0.1:1" });
+    expect(isConfigKey("irodoriApiKey")).toBe(false);
+    expect(isConfigKey("irodoriModel")).toBe(false);
+  });
+
   test("空のファイルは空の設定として扱う", async () => {
     const path = join(dir, "config.yaml");
     await writeFile(path, "");

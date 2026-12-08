@@ -278,7 +278,7 @@ describe("読み上げのエンジン", () => {
     expect((await validateVoice("  engine: gemini\n")).errors).toEqual([]);
 
     const nope = await validateVoice("  engine: nope\n");
-    expect(nope.errors).toContainEqual({ path: "voice.engine", message: "使えるエンジン: voicevox, gemini" });
+    expect(nope.errors).toContainEqual({ path: "voice.engine", message: "使えるエンジン: voicevox, gemini, irodori" });
 
     const style = await validateVoice("  engine: gemini\n  style: ノーマル\n");
     expect(style.errors).toContainEqual({ path: "voice.style", message: "gemini では指定できません" });
