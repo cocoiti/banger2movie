@@ -2,6 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { parseSingleJson, Sandbox } from "./helpers/cli.js";
+import { startIrodori, type FakeIrodori } from "./helpers/irodori.js";
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -295,5 +296,50 @@ describe("読み上げのエンジン", () => {
     expect(long.errors.map((e) => e.path)).toContain("voice.instruction");
     const model = await validateVoice('  engine: gemini\n  model: ""\n');
     expect(model.errors.map((e) => e.path)).toContain("voice.model");
+  });
+});
+
+describe("irodori の読み上げの指定", () => {
+  let fake: FakeIrodori;
+
+  beforeEach(async () => {
+    fake = await startIrodori();
+  });
+
+  afterEach(async () => {
+    await fake.close();
+  });
+
+  async function validateVoice(voice: string): Promise<ValidateJson & { code: number | null }> {
+    await writeImages("001.png");
+    await writeSlides([{ narration: "a" }], `${header}voice:\n${voice}`);
+    const result = await sandbox.run(["validate", work, "--json"], { env: { IRODORI_URL: fake.url } });
+    return { ...(parseSingleJson(result.stdout) as unknown as ValidateJson), code: result.code };
+  }
+
+  test("SCRIPT-016: irodori の項目とエンジンの組み合わせ・500 文字・voiceCaption の空を場所付きで報告し、サーバにはつながない", async () => {
+    expect((await validateVoice("  engine: irodori\n")).errors).toEqual([]);
+    expect((await validateVoice("  engine: irodori\n  model: m\n")).errors).toEqual([]);
+    expect((await validateVoice('  engine: irodori\n  styleCaption: ""\n')).errors).toEqual([]);
+
+    for (const key of ["speaker", "style", "instruction"]) {
+      const { errors } = await validateVoice(`  engine: irodori\n  ${key}: x\n`);
+      expect(errors, key).toContainEqual({ path: `voice.${key}`, message: "irodori では指定できません" });
+    }
+    for (const [engine, name] of [["", "voicevox"], ["  engine: voicevox\n", "voicevox"], ["  engine: gemini\n", "gemini"]] as const) {
+      for (const key of ["voiceCaption", "styleCaption"]) {
+        const { errors } = await validateVoice(`${engine}  ${key}: x\n`);
+        expect(errors, `${engine}${key}`).toContainEqual({ path: `voice.${key}`, message: `${name} では指定できません` });
+      }
+    }
+    for (const key of ["voiceCaption", "styleCaption"]) {
+      const { errors } = await validateVoice(`  engine: irodori\n  ${key}: ${"あ".repeat(501)}\n`);
+      expect(errors, key).toContainEqual({ path: `voice.${key}`, message: "500 文字以下にしてください（501）" });
+    }
+    for (const empty of ['""', '"   "']) {
+      const { errors } = await validateVoice(`  engine: irodori\n  voiceCaption: ${empty}\n`);
+      expect(errors.map((e) => e.path), empty).toContain("voice.voiceCaption");
+    }
+    expect(fake.requests).toHaveLength(0);
   });
 });

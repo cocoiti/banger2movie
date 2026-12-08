@@ -146,3 +146,20 @@ describe("Gemini のモデルの設定", () => {
     expect(await readFile(sandbox.configFile, "utf8")).toBe(original);
   });
 });
+
+describe("Irodori-TTS の URL の設定", () => {
+  test("CLI-024: config set irodoriUrl のあと config get で同じ値を出して 0、irodoriApiKey・irodoriModel は unknown-config-key で 2 になり設定ファイルは変わらない", async () => {
+    expect((await sandbox.run(["config", "set", "irodoriUrl", "http://127.0.0.1:1"])).code).toBe(0);
+    const get = await sandbox.run(["config", "get", "irodoriUrl"]);
+    expect(get.code).toBe(0);
+    expect(get.stdout.trim()).toBe("http://127.0.0.1:1");
+
+    const original = await readFile(sandbox.configFile, "utf8");
+    for (const key of ["irodoriApiKey", "irodoriModel"]) {
+      const result = await sandbox.run(["config", "set", key, "x", "--json"]);
+      expect(result.code, key).toBe(2);
+      expect((parseSingleJson(result.stdout).error as { code?: unknown }).code, key).toBe("unknown-config-key");
+      expect(await readFile(sandbox.configFile, "utf8"), key).toBe(original);
+    }
+  });
+});
