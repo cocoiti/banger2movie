@@ -31,7 +31,10 @@ export interface FakeIrodori {
   requests: IrodoriRecorded[];
   /** n 回目（0 から数えた合成の要求の番号）の `POST /v1/audio/speech` への応答を決める。 */
   reply: (request: IrodoriRecorded, index: number) => IrodoriReply;
-  /** `POST /v1/audio/voices`（参照音声の登録）への応答を決める。既定は 200。 */
+  /**
+   * `POST /v1/audio/voices`（参照音声の登録）への応答を決める。
+   * 既定は本物のサーバと同じ形: 初めての `voice_id` には 201、すでにある `voice_id` には 409。
+   */
   voices: (request: IrodoriRecorded, index: number) => IrodoriReply;
   /** `GET /health` への応答を決める。 */
   health: (request: IrodoriRecorded) => IrodoriReply;
@@ -61,6 +64,16 @@ export function statusesThenWav(statuses: readonly number[]): FakeIrodori["reply
   };
 }
 
+/** 本物のサーバ（Irodori-TTS-Server）と同じ形の登録の応答: 初めての ID は 201、すでにある ID は 409。 */
+function registerVoice(request: IrodoriRecorded, registered: Set<string>): IrodoriReply {
+  const id = /name="voice_id"\r\n\r\n([^\r]*)/.exec(request.raw.toString("latin1"))?.[1] ?? "";
+  if (registered.has(id)) {
+    return { status: 409, json: { error: { message: `Voice '${id}' already exists. Use PUT to replace it.`, type: "invalid_request_error" } } };
+  }
+  registered.add(id);
+  return { status: 201, json: { id, object: "voice_file", filename: `${id}.wav`, bytes: request.raw.length, created_at: 0 } };
+}
+
 async function readBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -70,11 +83,12 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
 /** 模した Irodori を立てる。応答を省けば、合成には1秒の WAV を、`/health` には 200 を返す。 */
 export async function startIrodori(reply?: FakeIrodori["reply"]): Promise<FakeIrodori> {
   const requests: IrodoriRecorded[] = [];
+  const registered = new Set<string>();
   const fake: FakeIrodori = {
     url: "",
     requests,
     reply: reply ?? (() => wavReply()),
-    voices: () => ({ json: { ok: true } }),
+    voices: (request) => registerVoice(request, registered),
     health: () => ({ json: { status: "ok" } }),
     count: (path) => requests.filter((request) => request.path === path).length,
     registrations: () => requests.filter((request) => request.method === "POST" && request.path === VOICES_PATH),

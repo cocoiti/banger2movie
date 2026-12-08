@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/p
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { parseSingleJson, Sandbox } from "./helpers/cli.js";
-import { HEALTH_PATH, sentSpeech, startIrodori, statusesThenWav, wavReply, type FakeIrodori, type IrodoriReply } from "./helpers/irodori.js";
+import { HEALTH_PATH, VOICES_PATH, sentSpeech, startIrodori, statusesThenWav, wavReply, type FakeIrodori, type IrodoriReply } from "./helpers/irodori.js";
 import { startGemini, type FakeGemini } from "./helpers/gemini.js";
 import { deadUrl, makeWav, startEngine as startVoicevox, type FakeEngine } from "./helpers/voicevox.js";
 import { SOURCE, writeWork, type SlideSpec } from "./helpers/work.js";
@@ -551,9 +551,9 @@ describe("参照音声（voice.reference）", () => {
     expect((await readJson("001.json")).key).toBe(sha256(["irodori", "irodori-tts", DEFAULT_VOICE_CAPTION, DEFAULT_STYLE_CAPTION, "", 1, "一枚目の台本"]));
   });
 
-  test("TTS-064: 登録が 500・409 で止まり、401 は認証の文言で、合成は0回で audio に音声ができない", async () => {
+  test("TTS-064: 登録が 500・404 で止まり、401 は認証の文言で、合成は0回で audio に音声ができない", async () => {
     await writeScript(twoSlides, REF_VOICE);
-    for (const status of [500, 409]) {
+    for (const status of [500, 404]) {
       const fake = await startFake();
       fake.voices = () => ({ status, json: { detail: "x" } });
       const failed = await renderError(fake);
@@ -572,6 +572,41 @@ describe("参照音声（voice.reference）", () => {
     expect(denied.json.error.code).toBe("tts-failed");
     expect(denied.json.error.message).toContain("認証を求めています");
     expect(auth.speech()).toHaveLength(0);
+  });
+
+  test("TTS-065: 一度 render したあと台本を1枚直して render すると、登録の 409 を成功として扱い、直した1枚だけを合成する", async () => {
+    const fake = await startFake();
+    await writeScript(twoSlides, REF_VOICE);
+    expect((await render(fake)).code).toBe(0);
+    expect(fake.registrations()).toHaveLength(1);
+
+    fake.requests.length = 0;
+    await writeScript([twoSlides[0]!, { narration: "直した二枚目の台本" }], REF_VOICE);
+    const second = await render(fake, ["--json"]);
+    expect(second.code, second.stderr).toBe(0);
+    expect(JSON.parse(second.stdout).error).toBeUndefined();
+    // 同じ中身を同じ ID で登録し直し、模した Irodori（本物と同じ形）は 409 を返す。
+    expect(fake.registrations()).toHaveLength(1);
+    const parts = parseMultipart(String(fake.registrations()[0]!.headers["content-type"]), fake.registrations()[0]!.raw);
+    expect(parts.find((p) => p.name === "voice_id")?.content.toString("utf8")).toBe(idOf(refWav));
+    expect(fake.speech()).toHaveLength(1);
+    expect(sentSpeech(fake.speech()[0]!).voice).toBe(idOf(refWav));
+    expect(sentSpeech(fake.speech()[0]!).input).toBe("直した二枚目の台本");
+    expect(fake.requests.some((r) => r.method === "PUT" || r.method === "DELETE" || (r.method === "GET" && r.path.startsWith(VOICES_PATH)))).toBe(false);
+    expect(linesWith(second.stderr, NOTICE)).toHaveLength(1);
+    expect(second.stderr).not.toContain("登録できませんでした");
+  });
+
+  test("TTS-065: 登録にいつも 409 を返すサーバ（別の作業フォルダで登録済み）でも、初めての render が成功する", async () => {
+    const fake = await startFake();
+    fake.voices = () => ({ status: 409, json: { error: { message: "Voice 'x' already exists. Use PUT to replace it.", type: "invalid_request_error" } } });
+    await writeScript(twoSlides, REF_VOICE);
+    const first = await render(fake, ["--json"]);
+    expect(first.code, first.stderr).toBe(0);
+    expect(fake.registrations()).toHaveLength(1);
+    expect(fake.speech()).toHaveLength(2);
+    expect(fake.requests.some((r) => r.method === "PUT")).toBe(false);
+    expect((await audioFiles()).filter((f) => f.endsWith(".wav"))).toHaveLength(2);
   });
 
   test("TTS-064: 登録の 503 は再試行し、1回で成功すれば知らせる行は1行、返し続ければ4回で tts-failed", async () => {

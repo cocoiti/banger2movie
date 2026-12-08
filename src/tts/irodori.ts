@@ -241,7 +241,7 @@ export function createIrodoriEngine(options: IrodoriOptions): IrodoriEngine {
         const form = new FormData();
         form.append("voice_id", reference.voiceId);
         form.append("file", file, reference.filename);
-        return attempt(IRODORI_VOICES_PATH, { body: form }, registerTimeoutMs);
+        return attempt(IRODORI_VOICES_PATH, { body: form }, registerTimeoutMs).then(alreadyRegisteredIsOk);
       }, registerFailure);
     },
     async synthesize(text: string, voice: Voice, slide: number): Promise<Speech> {
@@ -279,6 +279,17 @@ function synthesisFailure({ status, bytes }: IrodoriResponse): CliError {
   // 再試行を使い切った 503 は、本文の説明を入れない。
   const detail = status === RETRY_STATUS ? undefined : errorDetail(bytes);
   return ttsFailed(`Irodori-TTS のサーバが誤りを返しました（HTTP ${status}${detail === undefined ? "" : `: ${detail}`}）`);
+}
+
+/** 登録の `POST` に、同じ ID の声がすでにあるときにサーバが返す状態コード。 */
+const ALREADY_REGISTERED_STATUS = 409;
+
+/**
+ * 登録の 409（同じ ID の声がすでにある）を成功として扱う。ID は中身の SHA-256 から決まるので、
+ * 同じ ID があるのは、同じ中身が前の `render` で登録されているとき（docs/adr/2026-12-08-irodori-reference-voice.md）。
+ */
+function alreadyRegisteredIsOk(response: IrodoriResponse): IrodoriResponse {
+  return response.status === ALREADY_REGISTERED_STATUS ? { ...response, ok: true } : response;
 }
 
 /** 参照音声の登録の、再試行しない誤りの応答と、再試行を使い切った 503。本文は読まない。 */

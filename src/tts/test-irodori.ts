@@ -25,7 +25,10 @@ export interface FakeIrodori {
   respond?: (res: ServerResponse, index: number) => void;
   /** `/health` への応答を差し替える。省けば 200 と `{"status": "ok"}` を返す。 */
   health?: (res: ServerResponse) => void;
-  /** 参照音声の登録への応答を差し替える。`index` は0から数えた登録の要求の番号。省けば 201 と `{}` を返す。 */
+  /**
+   * 参照音声の登録への応答を差し替える。`index` は0から数えた登録の要求の番号。
+   * 省けば本物のサーバと同じ形で返す: 初めての `voice_id` には 201、すでにある `voice_id` には 409。
+   */
   voices?: (res: ServerResponse, index: number) => void;
   close(): Promise<void>;
 }
@@ -44,7 +47,25 @@ export function irodoriWav(seconds: number): Uint8Array {
   return makeWav({ sampleRate: 24000, channels: 1, bitsPerSample: 16, seconds });
 }
 
+/** 登録の要求の本文から `voice_id` を取り出す。 */
+function voiceIdOf(raw: Buffer): string {
+  return /name="voice_id"\r\n\r\n([^\r]*)/.exec(raw.toString("latin1"))?.[1] ?? "";
+}
+
+/** 本物のサーバ（Irodori-TTS-Server）と同じ形の登録の応答: 初めての ID は 201、すでにある ID は 409。 */
+function registerVoice(res: ServerResponse, id: string, registered: Set<string>): void {
+  if (registered.has(id)) {
+    const message = `Voice '${id}' already exists. Use PUT to replace it.`;
+    res.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify({ error: { message, type: "invalid_request_error" } }));
+    return;
+  }
+  registered.add(id);
+  const body = { id, object: "voice_file", filename: `${id}.wav`, bytes: 0, created_at: 0 };
+  res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify(body));
+}
+
 export async function startFakeIrodori(): Promise<FakeIrodori> {
+  const registered = new Set<string>();
   const fake: FakeIrodori = {
     url: "",
     requests: [],
@@ -67,7 +88,7 @@ export async function startFakeIrodori(): Promise<FakeIrodori> {
         else res.setHeader("content-type", "application/json").end(JSON.stringify({ status: "ok" }));
       } else if (url === VOICES_PATH) {
         if (fake.voices !== undefined) fake.voices(res, index);
-        else res.writeHead(201, { "content-type": "application/json" }).end("{}");
+        else registerVoice(res, voiceIdOf(raw), registered);
       } else if (url === SPEECH_PATH) {
         if (fake.respond !== undefined) fake.respond(res, index);
         else res.setHeader("content-type", "audio/wav").end(irodoriWav(1.5));

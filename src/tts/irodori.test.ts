@@ -295,7 +295,7 @@ describe("registerReference", () => {
     expect(fake.to(VOICES_PATH)).toHaveLength(4);
   });
 
-  test.each([400, 404, 409, 413, 422, 500])("%d は再試行も置き換えもせず、本文を読まずに状態コードだけを入れた tts-failed", async (status) => {
+  test.each([400, 404, 413, 422, 500])("%d は再試行も置き換えもせず、本文を読まずに状態コードだけを入れた tts-failed", async (status) => {
     const { reference } = await withReference("Me.WAV");
     fake.voices = (res) => res.writeHead(status).end(JSON.stringify({ detail: "bad" }));
     const error = await errorOf(engine({ reference }).registerReference());
@@ -303,6 +303,18 @@ describe("registerReference", () => {
     expect(error.message).toBe(`参照音声をサーバに登録できませんでした（HTTP ${status}）`);
     expect(fake.requests.map((request) => [request.method, request.url])).toEqual([["POST", VOICES_PATH]]);
     expect(stderr).toBe(NOTICE);
+  });
+
+  test("409（同じ ID がすでにある）は成功として扱い、再試行も置き換えもしない", async () => {
+    const { reference } = await withReference("Me.WAV");
+    // 模したサーバの既定: 1回目は 201、同じ voice_id の2回目は 409。
+    await engine({ reference }).registerReference();
+    await engine({ reference }).registerReference();
+    expect(fake.requests.map((request) => [request.method, request.url])).toEqual([
+      ["POST", VOICES_PATH],
+      ["POST", VOICES_PATH],
+    ]);
+    expect(stderr).toBe(NOTICE + NOTICE);
   });
 
   test.each([401, 403])("%d は合成と同じ文言で、認証を求められたことを伝える", async (status) => {
