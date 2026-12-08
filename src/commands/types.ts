@@ -13,6 +13,8 @@ export interface CommandContext {
   json: boolean;
   /** `--yes` が付いているか（`--yes` を持たないコマンドでは常に false）。 */
   yes: boolean;
+  /** `stopsOnSignal` のコマンドが SIGINT・SIGTERM を受けたら中止になる。ほかのコマンドでは中止にならない。 */
+  signal: AbortSignal;
 }
 
 /**
@@ -30,6 +32,11 @@ export interface Command {
   options: NonNullable<ParseArgsConfig["options"]>;
   /** 位置引数の数。省けば数を確かめない（コマンドの中で確かめる）。 */
   arity?: { min: number; max: number };
+  /**
+   * SIGINT・SIGTERM を受けたら `signal` を中止にし、`run` が後始末をして終わるのを待ってから、シグナルの終了コードで終わる（docs/spec/cli.md の「シグナルで止められたとき」）。
+   * 省けば、シグナルを受けたときは Node.js の既定のまま終わる。
+   */
+  stopsOnSignal?: boolean;
   /** 成功したら `--json` の成功の JSON に加える中身を返す。 */
   run(ctx: CommandContext): Promise<Record<string, unknown> | void>;
 }

@@ -3,6 +3,7 @@ import { readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { writeFileAtomic } from "../files.js";
 import type { Script } from "../script.js";
+import { untilStopped } from "../stop.js";
 import type { TtsEngine } from "./engine.js";
 
 /**
@@ -32,6 +33,11 @@ export interface BuildAudioOptions {
   openEngine: () => Promise<TtsEngine>;
   /** 1枚の音声ができるたびに呼ぶ。 */
   onSlide?: (audio: SlideAudio) => void;
+  /**
+   * 中止になったら、エンジンの応答を待たずに中止の理由で失敗する。合成の途中だったスライドのファイルには触らない。
+   * 待つのをやめた要求は止めない（プロセスを終えるのは呼び出し側）。
+   */
+  signal?: AbortSignal | undefined;
 }
 
 /** ファイル名に使う3桁の番号（例 `001`）。 */
@@ -53,7 +59,7 @@ export function audioKey(voiceKey: readonly unknown[], narration: string): strin
  * @returns `skip` でないスライドの音声（`script.yaml` の順）
  */
 export async function buildAudio(options: BuildAudioOptions): Promise<SlideAudio[]> {
-  const { workDir, script } = options;
+  const { workDir, script, signal } = options;
   const dir = join(workDir, AUDIO_DIR);
   const plans: { slide: number; narration: string; key: string; wav: string; json: string; cached?: number }[] = [];
   for (const [index, slide] of script.slides.entries()) {
@@ -69,12 +75,14 @@ export async function buildAudio(options: BuildAudioOptions): Promise<SlideAudio
   const results: SlideAudio[] = [];
   try {
     for (const plan of plans) {
+      signal?.throwIfAborted();
       let audio: SlideAudio;
       if (plan.cached !== undefined) {
         audio = { slide: plan.slide, wav: plan.wav, duration: plan.cached, cached: true };
       } else {
-        engine ??= await options.openEngine();
-        const speech = await engine.synthesize(plan.narration, script.voice, plan.slide);
+        engine ??= await untilStopped(options.openEngine(), signal);
+        const speech = await untilStopped(engine.synthesize(plan.narration, script.voice, plan.slide), signal);
+        // ここから先は中止を見ない（3つの書き込みはすぐ終わり、書きかけを残さない）。
         // 古い .json を先に消してから .wav を置き換える。途中で失敗しても、.json があれば対の .wav は書き終わっている。
         await rm(plan.json, { force: true });
         await writeFileAtomic(plan.wav, speech.wav);

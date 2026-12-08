@@ -36,7 +36,7 @@ function script(slides: Slide[]): Script {
 const voiceKey = ["voicevox", "ずんだもん", "ノーマル", 1] as const;
 
 /** 呼ばれた台本を記録するエンジン。`fail` の台本では誤りを投げる。 */
-function stubEngine(options: { fail?: string; closable?: boolean } = {}) {
+function stubEngine(options: { fail?: string; closable?: boolean; hang?: string; onHang?: () => void } = {}) {
   const texts: string[] = [];
   let opened = 0;
   let closed = 0;
@@ -44,6 +44,11 @@ function stubEngine(options: { fail?: string; closable?: boolean } = {}) {
     async synthesize(text) {
       texts.push(text);
       if (text === options.fail) throw new CliError("tts-failed", "HTTP 500");
+      // 応答を返さないエンジン。
+      if (text === options.hang) {
+        options.onHang?.();
+        return new Promise<never>(() => {});
+      }
       return { wav: makeWav({ sampleRate: 24000, channels: 1, bitsPerSample: 16, seconds: 1.5 }), duration: 1.5 };
     },
     async speakers() {
@@ -178,5 +183,58 @@ describe("buildAudio", () => {
     await expect(
       buildAudio({ workDir: dir, script: script([slide("一枚目")]), voiceKey, openEngine: stubEngine().openEngine }),
     ).rejects.toThrow();
+  });
+});
+
+describe("buildAudio（中止）", () => {
+  const reason = new Error("stopped");
+
+  test("合成の途中で中止になったら、応答を待たずに中止の理由で失敗し、そのスライドの .json は前のままで、書きかけを残さず、エンジンを閉じる", async () => {
+    const before = script([slide("一枚目"), slide("二枚目"), slide("三枚目")]);
+    await buildAudio({ workDir: dir, script: before, voiceKey, openEngine: stubEngine().openEngine });
+    const oldJson = await readFile(join(dir, "audio", "002.json"), "utf8");
+    const stop = new AbortController();
+    const hanging = stubEngine({ closable: true, hang: "直した二枚目", onHang: () => stop.abort(reason) });
+    const after = script([slide("直した一枚目"), slide("直した二枚目"), slide("直した三枚目")]);
+    await expect(buildAudio({ workDir: dir, script: after, voiceKey, openEngine: hanging.openEngine, signal: stop.signal })).rejects.toBe(reason);
+    expect(hanging.texts).toEqual(["直した一枚目", "直した二枚目"]);
+    expect(hanging.closed()).toBe(1);
+    expect((await readdir(join(dir, "audio"))).sort()).toEqual(["001.json", "001.wav", "002.json", "002.wav", "003.json", "003.wav"]);
+    expect(await readFile(join(dir, "audio", "002.json"), "utf8")).toBe(oldJson);
+    // 中止の前に書き終えた1枚目は残り、次はそれを使う。
+    const retry = stubEngine();
+    await buildAudio({ workDir: dir, script: after, voiceKey, openEngine: retry.openEngine });
+    expect(retry.texts).toEqual(["直した二枚目", "直した三枚目"]);
+  });
+
+  test("前の音声がないスライドの合成の途中で中止になったら、そのスライドの .json も .wav も作らない", async () => {
+    const stop = new AbortController();
+    const hanging = stubEngine({ hang: "一枚目", onHang: () => stop.abort(reason) });
+    await expect(
+      buildAudio({ workDir: dir, script: script([slide("一枚目")]), voiceKey, openEngine: hanging.openEngine, signal: stop.signal }),
+    ).rejects.toBe(reason);
+    expect(await readdir(join(dir, "audio")).catch(() => [])).toEqual([]);
+  });
+
+  test("エンジンを開くのを待つ間に中止になったら、待たずに中止の理由で失敗する", async () => {
+    const stop = new AbortController();
+    const openEngine = (): Promise<TtsEngine> => {
+      stop.abort(reason);
+      return new Promise<never>(() => {});
+    };
+    await expect(buildAudio({ workDir: dir, script: script([slide("一枚目")]), voiceKey, openEngine, signal: stop.signal })).rejects.toBe(reason);
+    expect(await readdir(join(dir, "audio")).catch(() => [])).toEqual([]);
+  });
+
+  test("もう中止になっていたら、エンジンを開かない（作ってある音声だけのときも中止の理由で失敗する）", async () => {
+    const stop = new AbortController();
+    stop.abort(reason);
+    const stub = stubEngine();
+    const s = script([slide("一枚目")]);
+    await expect(buildAudio({ workDir: dir, script: s, voiceKey, openEngine: stub.openEngine, signal: stop.signal })).rejects.toBe(reason);
+    expect(stub.opened()).toBe(0);
+    await buildAudio({ workDir: dir, script: s, voiceKey, openEngine: stub.openEngine });
+    await expect(buildAudio({ workDir: dir, script: s, voiceKey, openEngine: stub.openEngine, signal: stop.signal })).rejects.toBe(reason);
+    expect(stub.opened()).toBe(1);
   });
 });

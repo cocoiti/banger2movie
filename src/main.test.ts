@@ -17,6 +17,9 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
+/** コマンドがシグナルを受け始めた回数。 */
+let stopListeners = 0;
+
 async function exec(...argv: string[]) {
   let stdout = "";
   let stderr = "";
@@ -29,6 +32,10 @@ async function exec(...argv: string[]) {
     },
     stdin: new PassThrough(),
     stdinIsTTY: false,
+    onStopSignal: () => {
+      stopListeners += 1;
+      return () => {};
+    },
     env: { HOME: dir, XDG_CONFIG_HOME: join(dir, "xdg") },
   };
   const code = await run(argv, io);
@@ -155,6 +162,19 @@ describe("run", () => {
     expect(code).toBe(2);
     expect(stdout).toBe("");
     expect(stderr).toBe("対象が見つかりません: --json\n");
+  });
+});
+
+describe("シグナル", () => {
+  test("render だけがシグナルを受け、ほかのコマンド・--help・使い方の誤りでは受けない", async () => {
+    stopListeners = 0;
+    await exec("config", "get", "username");
+    await exec("validate", join(dir, "none"));
+    await exec("render", "--help");
+    await exec("render");
+    expect(stopListeners).toBe(0);
+    await exec("render", join(dir, "none"));
+    expect(stopListeners).toBe(1);
   });
 });
 

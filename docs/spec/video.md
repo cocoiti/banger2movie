@@ -20,6 +20,7 @@
 - 動画の長さは、スライドの長さの合計になる（差は 0.2 秒以内）。
 - 途中で作るファイル（スライドごとの区間など）は作業フォルダの外の一時フォルダに置き、成功しても失敗しても終わったら消す。
 - 書き出しは作業フォルダの一時ファイル `.video.tmp.mp4` に行い、成功したら `video.mp4` に置き換える。途中で失敗したときは、一時ファイルを消し、前の `video.mp4` を変えない（書きかけのファイルを作業フォルダに残さない）。
+- `render` が SIGINT（端末の Ctrl+C）か SIGTERM で止められたときも、同じ後始末をしてから終わる。一時フォルダと `.video.tmp.mp4` を消し、動いている ffmpeg の子プロセスを止め、前の `video.mp4` と `description.txt` は変えない。シグナルが `render` のプロセスだけに届いたとき（ffmpeg に届いていないとき）も、ffmpeg を止める。終了コードと出力は [cli.md](cli.md) の「シグナルで止められたとき」、音声の書きかけは [tts.md](tts.md) の「音声のキャッシュ」。捕まえられない強制終了（SIGKILL）のときの後始末は決めない。
 
 ### ffmpeg
 
@@ -97,3 +98,7 @@ YouTube へは人がブラウザの YouTube Studio で上げる。`banger2movie`
 - **VIDEO-023**: リポジトリの `README.md` に、`YouTube Studio`、`video.mp4` を確かめること、`description.txt` を説明欄に貼ること、`Private`・`Unlisted`・`Public` の3つの語と、まず `Private` か `Unlisted` で確かめてから `Public` にすることが書かれ、`Google Cloud`・`OAuth`・`youtube-client.json`・`quota` と `upload`（大文字と小文字を区別しない）の文字列がない
 - **VIDEO-024**: `voice.engine: irodori` の `script.yaml` を模した Irodori で `render` したとき、`description.txt` の全文が「説明欄の文章」の形でクレジットの行が `読み上げ: Irodori-TTS` のものと一致し、`VOICEVOX`・`Gemini` を含まず、末尾が改行1つで終わる。`source.url` が `local:/tmp/decks/talk` のときは、`元の資料:`・`local:` を含まない
 - **VIDEO-025**: `voice.engine: irodori` で `FFMPEG_PATH` が存在しないパスのとき、`--json` 付きの `render` の `error.code` が `ffmpeg-not-found` になる。誤りのある `script.yaml` のとき `invalid-script` になる。どちらも模した Irodori への要求（`/health` を含む）が0回になる
+- **VIDEO-026**: 長く待つ模した ffmpeg（`FFMPEG_PATH` を長く待つスクリプトに向ける）で `render` を始め、ffmpeg が起動したあとに `render` のプロセスだけへ SIGINT を送ったとき、終了コード 130 で終わり、`TMPDIR` の下に `banger2movie-video-` で始まるフォルダが残らず、作業フォルダに `.video.tmp.mp4` が残らない
+- **VIDEO-027**: VIDEO-026 と同じ状況で SIGTERM を送ったとき、終了コード 143 で終わり、`TMPDIR` の下に `banger2movie-video-` で始まるフォルダが残らず、作業フォルダに `.video.tmp.mp4` が残らない
+- **VIDEO-028**: VIDEO-026・VIDEO-027 のそれぞれで、模した ffmpeg のプロセス（スクリプトが自分の pid をファイルに書く）が、`render` の終了後に生きていない
+- **VIDEO-029**: 前の `video.mp4` と `description.txt` がある作業フォルダで、VIDEO-026 と同じく SIGINT で止めたとき、`video.mp4` と `description.txt` の中身が変わらない

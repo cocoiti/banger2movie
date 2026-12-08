@@ -14,6 +14,7 @@ function capture() {
     },
     stdin: new PassThrough(),
     stdinIsTTY: false,
+    onStopSignal: () => () => {},
     env: {},
   };
   return { io, written };
