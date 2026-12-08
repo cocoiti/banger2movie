@@ -4,7 +4,15 @@ import { writeFileAtomic } from "../files.js";
 import { loadScript } from "../script.js";
 import { resolveTarget } from "../target.js";
 import { buildAudio, type SlideAudio } from "../tts/audio.js";
-import { engineCredit, formatSpeakers, openEngine, SpeakerNotFoundError, voiceKeyParts, type TtsEngine } from "../tts/engine.js";
+import {
+  engineCredit,
+  formatSpeakers,
+  openEngine,
+  readVoiceReference,
+  SpeakerNotFoundError,
+  voiceKeyParts,
+  type TtsEngine,
+} from "../tts/engine.js";
 import { GEMINI_API_KEY_ENV } from "../tts/gemini.js";
 import { IRODORI_DEFAULT_URL, IRODORI_URL_ENV } from "../tts/irodori.js";
 import { buildVideo, roundDuration, videoSlides } from "../video/assemble.js";
@@ -34,14 +42,16 @@ export const renderCommand: Command = {
     }
     const ffmpeg = await resolveFfmpeg(io.env);
 
-    // エンジンは合成が要るスライドがあるときだけ開く（Gemini の API キーも、Irodori-TTS のサーバにつながるかも、そのときだけ確かめる）。
+    // 参照音声は1回だけ読み、音声のキーとサーバへの登録に同じ中身を使う。
+    const reference = await readVoiceReference(script.voice);
+    // エンジンは合成が要るスライドがあるときだけ開く（Gemini の API キーも、Irodori-TTS のサーバにつながるかも、そのときだけ確かめ、参照音声もそのときだけ登録する）。
     let audio: SlideAudio[];
     try {
       audio = await buildAudio({
         workDir,
         script,
-        voiceKey: await voiceKeyParts(script.voice, io.env),
-        openEngine: (): Promise<TtsEngine> => openEngine(script.voice, { env: io.env, stderr: (text) => io.stderr(text) }),
+        voiceKey: await voiceKeyParts(script.voice, io.env, reference),
+        openEngine: (): Promise<TtsEngine> => openEngine(script.voice, { env: io.env, stderr: (text) => io.stderr(text), reference }),
         onSlide: (slide) => {
           const path = relative(workDir, slide.wav);
           out.info(slide.cached ? `作ってある音声を使います: ${path}` : `音声を作りました: ${path}（${slide.duration} 秒）`);

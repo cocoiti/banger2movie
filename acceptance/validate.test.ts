@@ -343,3 +343,78 @@ describe("irodori の読み上げの指定", () => {
     expect(fake.requests).toHaveLength(0);
   });
 });
+
+describe("irodori の参照音声", () => {
+  let fake: FakeIrodori;
+
+  beforeEach(async () => {
+    fake = await startIrodori();
+  });
+
+  afterEach(async () => {
+    await fake.close();
+  });
+
+  async function validateVoice(voice: string): Promise<ValidateJson & { code: number | null }> {
+    await writeImages("001.png");
+    await writeSlides([{ narration: "a" }], `${header}voice:\n${voice}`);
+    const result = await sandbox.run(["validate", work, "--json"], { env: { IRODORI_URL: fake.url } });
+    return { ...(parseSingleJson(result.stdout) as unknown as ValidateJson), code: result.code };
+  }
+
+  async function put(name: string, bytes: Buffer): Promise<void> {
+    await mkdir(join(work, name, ".."), { recursive: true });
+    await writeFile(join(work, name), bytes);
+  }
+
+  test("SCRIPT-017: voice.reference の誤りが path 付きで報告され、通る書き方は誤りにならず、サーバにはつながない", async () => {
+    await put("me.wav", Buffer.from("RIFFdummy"));
+    await put("me.txt", Buffer.from("x"));
+    await put("empty.wav", Buffer.alloc(0));
+    await put("big.wav", Buffer.alloc(20971521));
+
+    const cases: [string, string, (message: string) => boolean][] = [
+      ["/abs/me.wav", "絶対パス", (m) => m === "script.yaml のあるフォルダの中の相対パスにしてください"],
+      ["../me.wav", "上のフォルダ", (m) => m === "script.yaml のあるフォルダの中の相対パスにしてください"],
+      ["ref/none.wav", "なし", (m) => m === "ファイルがありません: ref/none.wav"],
+      ["me.txt", "拡張子", (m) => m === "対応する拡張子は .wav, .flac, .mp3, .m4a, .ogg, .opus, .aac, .webm です"],
+      ["empty.wav", "0バイト", (m) => m === "1 バイト以上 20MB 以下のファイルにしてください（0 バイト）"],
+      ["big.wav", "大きすぎ", (m) => m === "1 バイト以上 20MB 以下のファイルにしてください（20971521 バイト）"],
+      ['""', "空", (m) => m.startsWith("空でない文字列にしてください")],
+    ];
+    for (const [value, label, ok] of cases) {
+      const yamlValue = value === '""' ? value : JSON.stringify(value);
+      const result = await validateVoice(`  engine: irodori\n  reference: ${yamlValue}\n`);
+      expect(result.code, label).toBe(1);
+      const found = result.errors.filter((e) => e.path === "voice.reference");
+      expect(found.some((e) => ok(e.message)), `${label}: ${JSON.stringify(result.errors)}`).toBe(true);
+    }
+
+    const both = await validateVoice("  engine: irodori\n  reference: me.wav\n  voiceCaption: 低めの男性の声\n");
+    expect(both.code).toBe(1);
+    expect(both.errors).toContainEqual({ path: "voice.reference", message: "voice.voiceCaption と併せては指定できません" });
+
+    for (const [engine, name] of [["", "voicevox"], ["  engine: voicevox\n", "voicevox"], ["  engine: gemini\n", "gemini"]] as const) {
+      const { errors, code } = await validateVoice(`${engine}  reference: me.wav\n`);
+      expect(code, name).toBe(1);
+      expect(errors, name).toContainEqual({ path: "voice.reference", message: `${name} では指定できません` });
+    }
+
+    const empty = await validateVoice('  engine: irodori\n  voiceCaption: ""\n');
+    expect(empty.errors).toContainEqual({ path: "voice.voiceCaption", message: "声の説明は空にできません（省くと既定の声の説明を使います。参照音声を使うときは voiceCaption を書かないでください）" });
+
+    await put("ME.WAV", Buffer.from("RIFFdummy"));
+    await put("max.wav", Buffer.alloc(20971520));
+    await put("ref/me.wav", Buffer.from("RIFFdummy"));
+    for (const voice of [
+      "  engine: irodori\n  reference: ME.WAV\n",
+      "  engine: irodori\n  reference: max.wav\n",
+      "  engine: irodori\n  reference: ref/me.wav\n  styleCaption: 明るく\n",
+    ]) {
+      const ok = await validateVoice(voice);
+      expect(ok.errors, voice).toEqual([]);
+      expect(ok.code, voice).toBe(0);
+    }
+    expect(fake.requests).toHaveLength(0);
+  });
+});

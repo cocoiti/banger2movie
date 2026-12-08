@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -131,11 +131,107 @@ slides:
       model: undefined,
       voiceCaption: "落ち着いた、聞き取りやすい女性の声",
       styleCaption: "穏やかに、はっきりと話す",
+      reference: undefined,
     });
     const full = `voice:\n  engine: irodori\n  speed: 1.2\n  model: m-script\n  voiceCaption: " 低めの男性の声 "\n  styleCaption: 明るく\n`;
     const result = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}${full}`), dir);
     expect(result.errors).toEqual([]);
-    expect(result.script?.voice).toEqual({ engine: "irodori", speed: 1.2, model: "m-script", voiceCaption: " 低めの男性の声 ", styleCaption: "明るく" });
+    expect(result.script?.voice).toEqual({ engine: "irodori", speed: 1.2, model: "m-script", voiceCaption: " 低めの男性の声 ", styleCaption: "明るく", reference: undefined });
+  });
+
+  /** `voice.engine: irodori` と `voice.reference` を持つ台本。`extra` は `voice` に足す行。 */
+  function referenceScript(reference: string, extra = "", engine = "  engine: irodori\n"): string {
+    return script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n${engine}  reference: ${reference}\n${extra}`);
+  }
+
+  test("irodori の参照音声は作業フォルダからの相対パスで読み、声の説明の既定を埋めず、話し方の既定は埋める", async () => {
+    await mkdir(join(dir, "ref"));
+    await writeFile(join(dir, "ref", "me.wav"), "x");
+    const result = await validateScript(referenceScript("ref/me.wav"), dir);
+    expect(result.errors).toEqual([]);
+    expect(result.script?.voice).toEqual({
+      engine: "irodori",
+      speed: 1,
+      model: undefined,
+      voiceCaption: "",
+      styleCaption: "穏やかに、はっきりと話す",
+      reference: { path: "ref/me.wav", absolutePath: join(dir, "ref", "me.wav") },
+    });
+    const styled = await validateScript(referenceScript("ref/../ref/me.wav", "  styleCaption: 明るく\n"), dir);
+    expect(styled.errors).toEqual([]);
+    expect(styled.script?.voice).toMatchObject({
+      voiceCaption: "",
+      styleCaption: "明るく",
+      reference: { path: "ref/../ref/me.wav", absolutePath: join(dir, "ref", "me.wav") },
+    });
+  });
+
+  test.each([".wav", ".flac", ".mp3", ".m4a", ".ogg", ".opus", ".aac", ".webm", ".WAV", ".Mp3"])(
+    "参照音声の拡張子 %s は認める（大文字と小文字を区別しない）",
+    async (extension) => {
+      await writeFile(join(dir, `Me${extension}`), "x");
+      expect((await validateScript(referenceScript(`Me${extension}`), dir)).errors).toEqual([]);
+    },
+  );
+
+  test("参照音声の大きさは 1 バイトと 20971520 バイトを認め、0 バイトと 20971521 バイトは誤り", async () => {
+    await writeFile(join(dir, "me.wav"), "x");
+    expect((await validateScript(referenceScript("me.wav"), dir)).errors).toEqual([]);
+    await truncate(join(dir, "me.wav"), 20971520);
+    expect((await validateScript(referenceScript("me.wav"), dir)).errors).toEqual([]);
+    await truncate(join(dir, "me.wav"), 20971521);
+    expect((await validateScript(referenceScript("me.wav"), dir)).errors).toEqual([
+      { path: "voice.reference", message: "1 バイト以上 20MB 以下のファイルにしてください（20971521 バイト）" },
+    ]);
+    await truncate(join(dir, "me.wav"), 0);
+    expect((await validateScript(referenceScript("me.wav"), dir)).errors).toEqual([
+      { path: "voice.reference", message: "1 バイト以上 20MB 以下のファイルにしてください（0 バイト）" },
+    ]);
+  });
+
+  const OUTSIDE = "script.yaml のあるフォルダの中の相対パスにしてください";
+  const EXTENSIONS = "対応する拡張子は .wav, .flac, .mp3, .m4a, .ogg, .opus, .aac, .webm です";
+
+  test.each([
+    ["絶対パス", "/abs/me.wav", OUTSIDE],
+    ["フォルダの外", "../me.wav", OUTSIDE],
+    ["フォルダの中から外に出る", "slides/../../me.wav", OUTSIDE],
+    ["フォルダの外で拡張子も違う（パスの誤りだけ）", "../me.txt", OUTSIDE],
+    ["拡張子が違う", "me.txt", EXTENSIONS],
+    ["拡張子がない", "me", EXTENSIONS],
+    ["拡張子だけの名前", ".wav", EXTENSIONS],
+    ["ファイルがなく拡張子も違う（拡張子の誤りだけ）", "none.txt", EXTENSIONS],
+    ["ファイルがない", "ref/none.wav", "ファイルがありません: ref/none.wav"],
+    ["フォルダ", "folder.wav", "ファイルがありません: folder.wav"],
+    ["空文字", '""', '空でない文字列にしてください（""）'],
+    ["空白だけ", '"  "', '空でない文字列にしてください（"  "）'],
+    ["文字列でない", "1", "空でない文字列にしてください（1）"],
+  ])("参照音声の %s は、最初に当たった誤りを1件だけ返す", async (_name, reference, message) => {
+    await writeFile(join(dir, "me.txt"), "x");
+    await writeFile(join(dir, "me"), "x");
+    await writeFile(join(dir, ".wav"), "x");
+    await mkdir(join(dir, "folder.wav"));
+    expect((await validateScript(referenceScript(reference), dir)).errors).toEqual([{ path: "voice.reference", message }]);
+  });
+
+  test("参照音声と声の説明を併せて書くと voice.reference の誤りで、参照音声そのものの誤りとは別に返す", async () => {
+    await writeFile(join(dir, "me.wav"), "x");
+    const together = { path: "voice.reference", message: "voice.voiceCaption と併せては指定できません" };
+    expect((await validateScript(referenceScript("me.wav", "  voiceCaption: 低めの男性の声\n"), dir)).errors).toEqual([together]);
+    expect((await validateScript(referenceScript("none.wav", "  voiceCaption: 低めの男性の声\n"), dir)).errors).toEqual([
+      { path: "voice.reference", message: "ファイルがありません: none.wav" },
+      together,
+    ]);
+  });
+
+  test.each([
+    ["engine を省く", "", "voicevox"],
+    ["voicevox", "  engine: voicevox\n", "voicevox"],
+    ["gemini", "  engine: gemini\n", "gemini"],
+  ])("%s ときの参照音声は「指定できません」だけで、ファイルを確かめない", async (_name, engine, name) => {
+    expect((await validateScript(referenceScript("../none.txt", "", engine), dir)).errors).toEqual([
+      { path: "voice.reference", message: `${name} では指定できません` },
+    ]);
   });
 
   test("irodori の話し方は空文字・空白だけなら話し方なしにそろえ、500 文字（コードポイント）までは認める", async () => {
@@ -290,8 +386,8 @@ slides:
     ["voice:\n  engine: gemini\n  styleCaption: 明るく\n", "voice.styleCaption", "gemini では指定できません"],
     [`voice:\n  engine: irodori\n  voiceCaption: ${"あ".repeat(501)}\n`, "voice.voiceCaption", "500 文字以下にしてください（501）"],
     [`voice:\n  engine: irodori\n  styleCaption: ${"あ".repeat(501)}\n`, "voice.styleCaption", "500 文字以下にしてください（501）"],
-    ["voice:\n  engine: irodori\n  voiceCaption: \"\"\n", "voice.voiceCaption", "声の説明は空にできません（省くと既定の声の説明を使います）"],
-    ["voice:\n  engine: irodori\n  voiceCaption: \"  \"\n", "voice.voiceCaption", "声の説明は空にできません（省くと既定の声の説明を使います）"],
+    ["voice:\n  engine: irodori\n  voiceCaption: \"\"\n", "voice.voiceCaption", "声の説明は空にできません（省くと既定の声の説明を使います。参照音声を使うときは voiceCaption を書かないでください）"],
+    ["voice:\n  engine: irodori\n  voiceCaption: \"  \"\n", "voice.voiceCaption", "声の説明は空にできません（省くと既定の声の説明を使います。参照音声を使うときは voiceCaption を書かないでください）"],
     ["voice:\n  engine: irodori\n  voiceCaption: 1\n", "voice.voiceCaption", "文字列にしてください（1）"],
     ["voice:\n  engine: irodori\n  styleCaption: [a]\n", "voice.styleCaption", "文字列にしてください（配列）"],
     ["voice:\n  speaker: \" \"\n", "voice.speaker", '空でない文字列にしてください（" "）'],

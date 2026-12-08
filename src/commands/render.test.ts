@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { Io } from "../io.js";
 import { run } from "../main.js";
 import { audioResponse, DUMMY_GEMINI_KEY, INTERACTIONS_PATH, sendJson, sentContent, silentPcm, startFakeGemini, type FakeGemini } from "../tts/test-gemini.js";
+import { irodoriWav, SPEECH_PATH, startFakeIrodori, VOICES_PATH, type FakeIrodori } from "../tts/test-irodori.js";
 import { startFakeVoicevox, synthesisCount, type FakeVoicevox } from "../tts/test-voicevox.js";
 import { writeFakeFfmpeg, writesLastArg } from "../video/test-ffmpeg.js";
 
@@ -330,5 +331,77 @@ describe("render（gemini）", () => {
     for (const name of await readdir(join(dir, "audio"))) {
       expect(await readFile(join(dir, "audio", name), "latin1")).not.toContain(DUMMY_GEMINI_KEY);
     }
+  });
+});
+
+describe("render（irodori の参照音声）", () => {
+  let irodori: FakeIrodori;
+  const REFERENCE_VOICE = "voice:\n  engine: irodori\n  reference: ref/me.wav\n  styleCaption: 明るく\n";
+  const NOTICE = "参照音声を使います: ref/me.wav。本人の許可がある声だけを使ってください";
+
+  beforeEach(async () => {
+    irodori = await startFakeIrodori();
+    await mkdir(join(dir, "ref"));
+    // テストが作る無音の WAV（実在の人の声は使わない）。
+    await writeFile(join(dir, "ref", "me.wav"), irodoriWav(0.5));
+    await writeScript(TWO_SLIDES, REFERENCE_VOICE);
+  });
+
+  afterEach(async () => {
+    await irodori.close();
+  });
+
+  const noticeLines = (stderr: string): number => stderr.split("\n").filter((line) => line === NOTICE).length;
+
+  test("合成の前に参照音声を1回だけ登録して知らせる行を1行出し、もう一度 render すると要求も知らせる行もない", async () => {
+    const first = await exec(["render", dir, "--json"], { IRODORI_URL: irodori.url });
+    expect(first.code).toBe(0);
+    expect(JSON.parse(first.stdout)).toMatchObject({ ok: true, slides: 2 });
+    expect(irodori.requests.map((request) => request.url)).toEqual(["/health", VOICES_PATH, SPEECH_PATH, SPEECH_PATH]);
+    expect(noticeLines(first.stderr)).toBe(1);
+
+    irodori.requests.length = 0;
+    const second = await exec(["render", dir], { IRODORI_URL: irodori.url });
+    expect(second.code).toBe(0);
+    expect(irodori.requests).toHaveLength(0);
+    expect(second.stderr).not.toContain("参照音声を使います");
+  });
+
+  test("参照音声の中身を変えると登録し直して作り直し、名前だけを変えても作り直さない", async () => {
+    expect((await exec(["render", dir], { IRODORI_URL: irodori.url })).code).toBe(0);
+    irodori.requests.length = 0;
+
+    await writeFile(join(dir, "ref", "me2.wav"), irodoriWav(0.5));
+    await rm(join(dir, "ref", "me.wav"));
+    await writeScript(TWO_SLIDES, REFERENCE_VOICE.replace("me.wav", "me2.wav"));
+    expect((await exec(["render", dir], { IRODORI_URL: irodori.url })).code).toBe(0);
+    expect(irodori.requests).toHaveLength(0);
+
+    await writeFile(join(dir, "ref", "me2.wav"), irodoriWav(0.75));
+    expect((await exec(["render", dir], { IRODORI_URL: irodori.url })).code).toBe(0);
+    expect(irodori.to(VOICES_PATH)).toHaveLength(1);
+    expect(irodori.to(SPEECH_PATH)).toHaveLength(2);
+  });
+
+  test("登録に失敗したら tts-failed で、合成を頼まず、音声を作らない", async () => {
+    irodori.voices = (res) => res.writeHead(500).end();
+    const { code, stdout, stderr } = await exec(["render", dir, "--json"], { IRODORI_URL: irodori.url });
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).error).toEqual({ code: "tts-failed", message: "参照音声をサーバに登録できませんでした（HTTP 500）" });
+    expect(irodori.to(SPEECH_PATH)).toHaveLength(0);
+    expect(noticeLines(stderr)).toBe(1);
+    expect((await readdir(dir)).sort()).toEqual(["ref", "script.yaml", "slides"]);
+  });
+
+  test("作ったあとで参照音声のファイルが消えていれば、サーバに要求せず invalid-script", async () => {
+    expect((await exec(["render", dir], { IRODORI_URL: irodori.url })).code).toBe(0);
+    irodori.requests.length = 0;
+    await rm(join(dir, "ref", "me.wav"));
+    const { code, stdout } = await exec(["render", dir, "--json"], { IRODORI_URL: irodori.url });
+    expect(code).toBe(1);
+    const json = JSON.parse(stdout);
+    expect(json.error.code).toBe("invalid-script");
+    expect(json.errors).toEqual([{ path: "voice.reference", message: "ファイルがありません: ref/me.wav" }]);
+    expect(irodori.requests).toHaveLength(0);
   });
 });

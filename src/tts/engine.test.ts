@@ -1,10 +1,13 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { DEFAULTS, type GeminiVoice, type IrodoriVoice, type VoicevoxVoice } from "../script.js";
-import { engineCredit, formatSpeakers, openEngine, voiceKeyParts } from "./engine.js";
+import { engineCredit, formatSpeakers, openEngine, readVoiceReference, voiceKeyParts } from "./engine.js";
 
 const voicevox: VoicevoxVoice = { ...DEFAULTS.voice };
 const gemini: GeminiVoice = { engine: "gemini", speaker: "Kore", speed: 1, instruction: "", model: "m" };
-const irodori: IrodoriVoice = { ...DEFAULTS.irodoriVoice, model: undefined };
+const irodori: IrodoriVoice = { ...DEFAULTS.irodoriVoice, model: undefined, reference: undefined };
 
 describe("voiceKeyParts", () => {
   test("voicevox はエンジン・話者・スタイル・速さの順（前と同じ並び）", async () => {
@@ -24,6 +27,29 @@ describe("voiceKeyParts", () => {
       "",
       1,
     ]);
+  });
+});
+
+describe("readVoiceReference", () => {
+  test("irodori で参照音声があるときだけ読み、キーの参照音声の欄は中身の SHA-256 になる", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "banger2movie-engine-"));
+    try {
+      await writeFile(join(dir, "me.wav"), "abc");
+      const voice: IrodoriVoice = { ...irodori, voiceCaption: "", reference: { path: "me.wav", absolutePath: join(dir, "me.wav") } };
+      const reference = await readVoiceReference(voice);
+      // "abc" の SHA-256。
+      const sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+      expect(reference).toMatchObject({ sha256, voiceId: "banger2movie-ba7816bf8f01cfea" });
+      expect(await voiceKeyParts(voice, {}, reference)).toEqual(["irodori", "irodori-tts", "", "穏やかに、はっきりと話す", sha256, 1]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("参照音声のない irodori と、ほかのエンジンでは undefined", async () => {
+    expect(await readVoiceReference(irodori)).toBeUndefined();
+    expect(await readVoiceReference(voicevox)).toBeUndefined();
+    expect(await readVoiceReference(gemini)).toBeUndefined();
   });
 });
 

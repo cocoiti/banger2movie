@@ -1,5 +1,5 @@
 import { readFile, stat } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument, type Alias, type Document } from "yaml";
 
 /**
@@ -70,10 +70,20 @@ export interface IrodoriVoice {
   speed: number;
   /** `voice.model`。省いたときは undefined（既定で埋めるのは docs/spec/tts.md の「Irodori-TTS」の「モデル」）。 */
   model: string | undefined;
-  /** 声の説明。書かれたままの文字列（省いたときは既定の文）。 */
+  /** 声の説明。書かれたままの文字列（省いたときは既定の文）。参照音声があるときは空文字（声の説明なし）。 */
   voiceCaption: string;
   /** 話し方。書かれたままの文字列（省いたときは既定の文）。空文字なら話し方なし（空白だけのものも空文字にそろえる）。 */
   styleCaption: string;
+  /** 参照音声（`voice.reference`）。省いたときは undefined（参照音声を使わない）。 */
+  reference: VoiceReference | undefined;
+}
+
+/** 参照音声のファイルの場所（docs/spec/tts.md の「参照音声」）。 */
+export interface VoiceReference {
+  /** 書かれたままのパス（script.yaml からの相対）。 */
+  path: string;
+  /** `path` を作業フォルダから解決した絶対パス。 */
+  absolutePath: string;
 }
 
 /** 声の設定。`engine` で形が決まる。 */
@@ -99,6 +109,13 @@ export function isTtsEngineName(name: string): name is TtsEngineName {
 /** `voice.instruction`・`voice.voiceCaption`・`voice.styleCaption` の長さの上限（コードポイントで数える）。 */
 export const VOICE_TEXT_MAX_LENGTH = 500;
 
+/** `voice.reference` に使える拡張子（小文字）。大文字と小文字は区別しない。 */
+export const VOICE_REFERENCE_EXTENSIONS = [".wav", ".flac", ".mp3", ".m4a", ".ogg", ".opus", ".aac", ".webm"] as const;
+/** `voice.reference` のファイルの大きさの上限（20MB）。 */
+export const VOICE_REFERENCE_MAX_BYTES = 20 * 1024 * 1024;
+
+const OUTSIDE_WORK_DIR = "script.yaml のあるフォルダの中の相対パスにしてください";
+
 export const DEFAULTS = {
   lang: "ja",
   video: { width: 1920, height: 1080, fps: 30 },
@@ -121,6 +138,7 @@ const VOICE_KEY_ENGINES = {
   model: ["gemini", "irodori"],
   voiceCaption: ["irodori"],
   styleCaption: ["irodori"],
+  reference: ["irodori"],
 } as const satisfies Record<string, readonly TtsEngineName[]>;
 const VOICE_KEYS = ["engine", "speed", ...Object.keys(VOICE_KEY_ENGINES)];
 const SLIDE_KEYS = ["image", "text", "notes", "narration", "pause", "skip"];
@@ -136,7 +154,7 @@ export async function loadScript(scriptPath: string): Promise<ScriptValidation> 
 /**
  * script.yaml の中身を検証する。誤りはすべてまとめて返す。
  * @param text script.yaml の中身
- * @param workDir script.yaml のあるフォルダ（`slides[].image` の解決に使う）
+ * @param workDir script.yaml のあるフォルダ（`slides[].image`・`voice.reference` の解決に使う）
  */
 export async function validateScript(text: string, workDir: string): Promise<ScriptValidation> {
   const lineCounter = new LineCounter();
@@ -312,7 +330,7 @@ async function checkRoot(data: Record<string, unknown>, workDir: string, c: Chec
 
   const source = checkSource(c.map(data, "source", "", true), c);
   const video = checkVideo(c.map(data, "video", "", false), c);
-  const voice = checkVoice(c.map(data, "voice", "", false), c);
+  const voice = await checkVoice(c.map(data, "voice", "", false), workDir, c);
   const slides = await checkSlides(data, workDir, c);
   return { version: 1, source, video, voice, slides };
 }
@@ -353,7 +371,7 @@ function checkVideo(video: Record<string, unknown> | undefined, c: Checker): Scr
   };
 }
 
-function checkVoice(voice: Record<string, unknown> | undefined, c: Checker): Script["voice"] {
+async function checkVoice(voice: Record<string, unknown> | undefined, workDir: string, c: Checker): Promise<Script["voice"]> {
   const v = voice ?? {};
   const path = "voice";
   if (voice !== undefined) c.unknownKeys(voice, path, VOICE_KEYS);
@@ -383,6 +401,13 @@ function checkVoice(voice: Record<string, unknown> | undefined, c: Checker): Scr
   const model = allowed("model") ? c.string(v, "model", path, { nonEmpty: true }) : undefined;
   const voiceCaption = allowed("voiceCaption") ? checkVoiceText(v, "voiceCaption", c) : undefined;
   const styleCaption = allowed("styleCaption") ? checkVoiceText(v, "styleCaption", c) : undefined;
+  let reference: VoiceReference | undefined;
+  const referenceWritten = Object.hasOwn(v, "reference");
+  if (allowed("reference")) {
+    reference = await checkReference(v, workDir, c);
+    // 参照音声が声を決めるので、声の説明とは併せて書けない。参照音声そのものの誤りとは別に報告する。
+    if (referenceWritten && Object.hasOwn(v, "voiceCaption")) c.add("voice.reference", "voice.voiceCaption と併せては指定できません");
+  }
   switch (engine) {
     case "gemini":
       return { engine, speaker: speaker ?? DEFAULTS.geminiVoice.speaker, speed, instruction, model };
@@ -391,8 +416,10 @@ function checkVoice(voice: Record<string, unknown> | undefined, c: Checker): Scr
         engine,
         speed,
         model,
-        voiceCaption: voiceCaption ?? DEFAULTS.irodoriVoice.voiceCaption,
+        // 参照音声を書いたときは、声の説明の既定を埋めない（声の説明なし）。
+        voiceCaption: referenceWritten ? "" : (voiceCaption ?? DEFAULTS.irodoriVoice.voiceCaption),
         styleCaption: styleCaption ?? DEFAULTS.irodoriVoice.styleCaption,
+        reference,
       };
     case "voicevox":
       return { engine, speaker: speaker ?? DEFAULTS.voice.speaker, style: style ?? DEFAULTS.voice.style, speed };
@@ -408,7 +435,7 @@ function checkVoiceText(voice: Record<string, unknown>, key: "instruction" | "vo
   if (text === undefined) return undefined;
   if (text.trim() === "") {
     if (key !== "voiceCaption") return "";
-    c.add(`voice.${key}`, "声の説明は空にできません（省くと既定の声の説明を使います）");
+    c.add(`voice.${key}`, "声の説明は空にできません（省くと既定の声の説明を使います。参照音声を使うときは voiceCaption を書かないでください）");
     return undefined;
   }
   const length = [...text].length;
@@ -417,6 +444,35 @@ function checkVoiceText(voice: Record<string, unknown>, key: "instruction" | "vo
     return undefined;
   }
   return text;
+}
+
+/**
+ * `voice.reference` を読む。パス（絶対パス・フォルダの外）→ 拡張子 → ファイルがあるか → 大きさの順に確かめ、最初に当たった1件だけを誤りにする。
+ * 手元のファイルを見るだけで、中身は読まない。省いたときと誤りのときは undefined。
+ */
+async function checkReference(voice: Record<string, unknown>, workDir: string, c: Checker): Promise<VoiceReference | undefined> {
+  const path = c.string(voice, "reference", "voice", { nonEmpty: true });
+  if (path === undefined) return undefined;
+  const at = "voice.reference";
+  const absolutePath = resolveInside(workDir, path);
+  if (absolutePath === undefined) {
+    c.add(at, OUTSIDE_WORK_DIR);
+    return undefined;
+  }
+  if (!(VOICE_REFERENCE_EXTENSIONS as readonly string[]).includes(extname(absolutePath).toLowerCase())) {
+    c.add(at, `対応する拡張子は ${VOICE_REFERENCE_EXTENSIONS.join(", ")} です`);
+    return undefined;
+  }
+  const size = await fileSize(absolutePath);
+  if (size === undefined) {
+    c.add(at, `ファイルがありません: ${path}`);
+    return undefined;
+  }
+  if (size < 1 || size > VOICE_REFERENCE_MAX_BYTES) {
+    c.add(at, `1 バイト以上 20MB 以下のファイルにしてください（${size} バイト）`);
+    return undefined;
+  }
+  return { path, absolutePath };
 }
 
 async function checkSlides(data: Record<string, unknown>, workDir: string, c: Checker): Promise<Slide[]> {
@@ -468,13 +524,12 @@ async function checkImage(
   const image = c.string(slide, "image", path, { required: true });
   if (image === undefined) return undefined;
   const at = `${path}.image`;
-  const imagePath = resolve(workDir, image);
-  const fromWorkDir = relative(workDir, imagePath);
-  if (isAbsolute(image) || fromWorkDir === ".." || fromWorkDir.startsWith(`..${sep}`) || isAbsolute(fromWorkDir)) {
-    c.add(at, "script.yaml のあるフォルダの中の相対パスにしてください");
+  const imagePath = resolveInside(workDir, image);
+  if (imagePath === undefined) {
+    c.add(at, OUTSIDE_WORK_DIR);
     return undefined;
   }
-  if (!(await isFile(imagePath))) {
+  if ((await fileSize(imagePath)) === undefined) {
     c.add(at, `ファイルがありません: ${image}`);
     return undefined;
   }
@@ -492,11 +547,24 @@ function missingNarration(data: Record<string, unknown>): number[] {
   return numbers;
 }
 
-async function isFile(path: string): Promise<boolean> {
+/**
+ * `script.yaml` に書かれた相対パスを、作業フォルダから解決した絶対パス。
+ * 絶対パスと、`..` で作業フォルダの外に出るパスは undefined。
+ */
+function resolveInside(workDir: string, written: string): string | undefined {
+  const path = resolve(workDir, written);
+  const fromWorkDir = relative(workDir, path);
+  const outside = isAbsolute(written) || fromWorkDir === ".." || fromWorkDir.startsWith(`..${sep}`) || isAbsolute(fromWorkDir);
+  return outside ? undefined : path;
+}
+
+/** ファイルの大きさ（バイト）。ない・ファイルでない（フォルダなど）ときは undefined。 */
+async function fileSize(path: string): Promise<number | undefined> {
   try {
-    return (await stat(path)).isFile();
+    const info = await stat(path);
+    return info.isFile() ? info.size : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 

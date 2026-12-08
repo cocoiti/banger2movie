@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `config` for settings such as `username` and `voicevoxUrl`, and `--json` output with documented exit codes.
 - `render`: Gemini API text-to-speech as an optional engine (`voice.engine: gemini`, `GEMINI_API_KEY`, `voice.instruction`, `voice.model`, `config set geminiModel`), with retries on rate limits and the `読み上げ: Google Gemini TTS` credit. `fetch` gains `--engine` and `--speaker` for the draft `voice`.
 - Docs: README compares the two voice engines (VOICEVOX and Gemini), and the skill tells the agent to follow the human's choice of engine and voice, default to VOICEVOX, tell the human about cost, data sent to Google and free-tier use before choosing Gemini, have the human set `GEMINI_API_KEY`, and write the narration differently per engine.
+- `render` (Irodori-TTS): `voice.reference` takes an audio file inside the work folder as a reference voice. `render` registers it on the Irodori-TTS server before synthesis (the voice stays on the server), prints `参照音声を使います: <path>。本人の許可がある声だけを使ってください` to standard error, and re-synthesizes only when the file's content changes. It cannot be combined with `voice.voiceCaption`. Use only a voice whose owner has given permission; the skill tells the agent not to write `voice.reference` without asking the human.
 
 ### Changed
 
