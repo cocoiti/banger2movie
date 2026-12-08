@@ -14,9 +14,20 @@ export const MACOS_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Goog
 /** 見つからないときに標準エラーに出す入れ方。 */
 export const CHROME_INSTALL_HINTS = [
   "macOS: Google Chrome を入れてください",
-  "Ubuntu: sudo apt install chromium-browser",
+  "Ubuntu: https://www.google.com/chrome/ から Google Chrome の .deb を落として、sudo apt install ./<落とした .deb> で入れてください",
   "CHROME_PATH で場所を指定できます",
 ] as const;
+
+/** 見つかったブラウザを起動できないときに標準エラーに出す案内。 */
+export const CHROME_LAUNCH_HINTS = [
+  "CHROME_PATH で別の Chrome を指定できます",
+  "root やコンテナなど、サンドボックスが使えない環境では起動できないことがあります",
+  "Ubuntu: snap 版の Chromium は起動できないことがあります。https://www.google.com/chrome/ から Google Chrome の .deb を入れてください",
+] as const;
+
+/** ブラウザの案内を添える誤りの `error.code`。案内は `--json` のときも標準エラーに出す（src/commands/fetch.ts）。 */
+export const BROWSER_NOT_FOUND = "browser-not-found";
+export const BROWSER_FAILED = "browser-failed";
 
 export interface ChromeSearch {
   env: NodeJS.ProcessEnv;
@@ -49,7 +60,13 @@ export async function findChrome(search: ChromeSearch): Promise<string> {
 }
 
 function browserNotFound(reason: string): CliError {
-  return new CliError("browser-not-found", [reason, ...CHROME_INSTALL_HINTS].join("\n"), ExitCode.failure);
+  return new CliError(BROWSER_NOT_FOUND, [reason, ...CHROME_INSTALL_HINTS].join("\n"), ExitCode.failure);
+}
+
+/** 見つかったブラウザを起動できなかったときの誤り。終了コード 1、`browser-failed`。案内を添える。 */
+export function browserFailed(chromePath: string, reason: string): CliError {
+  const head = `ブラウザを起動できませんでした（${chromePath}）: ${reason}`;
+  return new CliError(BROWSER_FAILED, [head, ...CHROME_LAUNCH_HINTS].join("\n"), ExitCode.failure);
 }
 
 async function isExecutableFile(path: string): Promise<boolean> {

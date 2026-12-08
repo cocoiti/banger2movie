@@ -120,12 +120,68 @@ describe("ブラウザの探索", () => {
   });
 
   test("--json なしでも入れ方を標準エラーに出す", async () => {
-    const { code, stderr } = await exec(["fetch", "https://banger.page/alice/talk", "--out", join(dir, "w")], {
+    const { code, stdout, stderr } = await exec(["fetch", "https://banger.page/alice/talk", "--out", join(dir, "w")], {
       CHROME_PATH: join(dir, "no-chrome"),
     });
     expect(code).toBe(1);
-    expect(stderr).toContain("Ubuntu: sudo apt install chromium-browser");
+    expect(stdout).toBe("");
+    expect(stderr).toContain("Ubuntu: https://www.google.com/chrome/ から Google Chrome の .deb を落として");
+    expect(stderr).not.toContain("sudo apt install chromium-browser");
     expect(stderr.match(/CHROME_PATH で場所を指定できます/g)).toHaveLength(1);
+  });
+});
+
+describe("ブラウザを起動できないとき", () => {
+  const HINTS = [
+    "CHROME_PATH で別の Chrome を指定できます",
+    "root やコンテナなど、サンドボックスが使えない環境では起動できないことがあります",
+    "Ubuntu: snap 版の Chromium は起動できないことがあります。https://www.google.com/chrome/ から Google Chrome の .deb を入れてください",
+  ];
+  const URL_V2 = "https://banger.page/alice/talk/v/2";
+  /** 起動するとすぐ 0 以外で終わるブラウザ。 */
+  let fakeChrome: string;
+  let env: Record<string, string>;
+
+  beforeEach(async () => {
+    fakeChrome = join(dir, "fake-chrome");
+    await writeFile(fakeChrome, "#!/bin/sh\nexit 1\n");
+    await chmod(fakeChrome, 0o755);
+    env = { CHROME_PATH: fakeChrome, BANGER2MOVIE_USERNAME: "alice" };
+  });
+
+  test("--json では、標準出力は browser-failed の JSON 1つで、案内の3行を標準エラーに1回ずつ出す", async () => {
+    const { code, stdout, stderr } = await exec(["fetch", URL_V2, "--out", join(dir, "w"), "--json"], env);
+    expect(code).toBe(1);
+    const json = JSON.parse(stdout);
+    expect(json.error.code).toBe("browser-failed");
+    expect(json.error.message.startsWith(`ブラウザを起動できませんでした（${fakeChrome}）: `)).toBe(true);
+    for (const hint of HINTS) expect(stderr.split("\n").filter((line) => line === hint)).toHaveLength(1);
+  });
+
+  test("--json なしでは、標準出力に何も出さず、誤りと案内の3行を標準エラーに1回ずつ出す", async () => {
+    const { code, stdout, stderr } = await exec(["fetch", URL_V2, "--out", join(dir, "w")], env);
+    expect(code).toBe(1);
+    expect(stdout).toBe("");
+    expect(stderr).toContain(`ブラウザを起動できませんでした（${fakeChrome}）: `);
+    for (const hint of HINTS) expect(stderr.split("\n").filter((line) => line === hint)).toHaveLength(1);
+  });
+
+  test("手元の資料でも、--json で案内を標準エラーに出す", async () => {
+    const deck = join(dir, "deck");
+    await mkdir(deck);
+    await writeFile(join(deck, "index.html"), "<!doctype html><html><body><bang-root></bang-root></body></html>");
+    const { code, stdout, stderr } = await exec(["fetch", deck, "--out", join(dir, "w"), "--user", "alice", "--json"], env);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).error.code).toBe("browser-failed");
+    for (const hint of HINTS) expect(stderr).toContain(hint);
+  });
+
+  test("ブラウザの誤りでない失敗（--json）は、標準エラーに案内を出さない", async () => {
+    // 版の指定のない URL は、模したサーバーが 404 を返すので not-found で終わる。
+    const { code, stdout, stderr } = await exec(["fetch", "https://banger.page/alice/talk", "--out", join(dir, "w"), "--json"], env);
+    expect(code).toBe(1);
+    expect(JSON.parse(stdout).error.code).toBe("not-found");
+    expect(stderr).toBe("");
   });
 });
 

@@ -1,6 +1,7 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import puppeteer, { type Browser, type Frame, type Page } from "puppeteer-core";
 import { CliError, ExitCode } from "../errors.js";
+import { browserFailed } from "./chrome.js";
 import { drawStops, SLIDE_HEIGHT, SLIDE_WIDTH, type DrawOptions } from "./snapshot.js";
 
 /**
@@ -116,6 +117,10 @@ export async function openLocalDeck(options: OpenOptions): Promise<LoadedDeck> {
   }
 }
 
+/**
+ * ブラウザを起動する。サンドボックスは切らない（`--no-sandbox` を付けず、失敗しても付け直して再試行しない。
+ * docs/adr/2026-12-08-chrome-sandbox-kept-on.md）。
+ */
 async function launch(chromePath: string): Promise<Browser> {
   try {
     return await puppeteer.launch({
@@ -124,7 +129,7 @@ async function launch(chromePath: string): Promise<Browser> {
       defaultViewport: { width: SLIDE_WIDTH, height: SLIDE_HEIGHT, deviceScaleFactor: 1 },
     });
   } catch (error) {
-    throw new CliError("browser-failed", `ブラウザを起動できませんでした（${chromePath}）: ${reason(error)}`);
+    throw browserFailed(chromePath, reason(error));
   }
 }
 
