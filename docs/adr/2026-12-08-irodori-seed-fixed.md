@@ -36,4 +36,4 @@ related: [docs/spec/tts.md, docs/spec/script.md, docs/spec/skill.md, src/tts/iro
 
 - TTS-079〜TTS-084、SCRIPT-018、SKILL-023。TTS-057・TTS-063 は退役し、TTS-081・TTS-082 にした。`src/tts/irodori.ts`（`irodoriRequestBody`・`irodoriKeyParts`）、`src/script.ts`（`voice.seed` の検証と既定）、`src/fetch/draft.ts`（下書きに書かない）、`skill/SKILL.md`、`README.md`、`CHANGELOG.md`。
 - `voice.seed` を変えるとすべてのスライドを作り直す。台本を 1 枚直したときは、その 1 枚だけ（先頭でも同じ）。
-- 声がそろうことは CI では確かめない（模した Irodori に届く値とキーだけを確かめる）。人がマージのあとに本物のサーバで確かめる: 10 枚ほどを既定のまま `render` し、スライドごとの有声音の基本周波数の中央値の最大と最小の差を測る（比べる元は 72 Hz、目安は 36 Hz 以内）。届かないときは (a) か (e) を新しい Issue にする。
+- 声がそろうことは CI では確かめない（模した Irodori に届く値とキーだけを確かめる）。人がマージのあとに本物のサーバで確かめる: 10 枚ほどを既定のまま `render` し、スライドごとの有声音の基本周波数（F0）の中央値の最大と最小の差と標準偏差を記録する（比べる元は差 72 Hz、目安は 36 Hz 以内）。届かないときは、同じ seed・同じ台本で 2 回合成して差を確かめ（シードで決まる部分かどうかを分ける）、参照音声に登録する案 (a) か `continuation_wav` の案 (e) を新しい Issue にする。測定の実施はこの Issue の範囲外（PMO がマージ後に行う）。
