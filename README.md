@@ -42,6 +42,19 @@ Then install the skill into Claude Code (it goes to `~/.claude/skills/banger2mov
 banger2movie skill install
 ```
 
+### Update
+
+To update a clone you already built:
+
+```sh
+git pull
+npm ci
+npm run build
+banger2movie skill install
+```
+
+Run `npm ci` every time: when a new version needs a new dependency (for example `undici`), `npm run build` fails with `Cannot find module` without it. `banger2movie skill install` renews the installed skill.
+
 ### Ask the agent
 
 In Claude Code, ask in your own words, for example:
@@ -141,6 +154,7 @@ Instead of VOICEVOX, you can use Google's Gemini API text-to-speech by setting `
 
 - `voice.instruction` is kept apart from the narration and is not read aloud; it only tells Gemini how to speak. In most cases you do not need an instruction at all. `voice.speed` other than `1.0` is passed the same way, as a short phrase about the speed, so how much it changes the pace varies.
 - Earlier versions put the instruction and the speed in front of the narration, and Gemini read them aloud. Audio that was made with an instruction or a speed other than `1.0` is therefore re-synthesized on the next `render`; audio made with neither is kept.
+- The voice can vary from slide to slide: each slide is synthesized in its own request, and even a preset voice such as `Kore` can change its pitch and tone noticeably between requests. banger2movie does not try to prevent this: as of 2026-12-08 the official Gemini documentation has no `seed` (or other way to fix the voice) for the preset voices, so none is sent. To keep it small, leave `voice.instruction` empty or make it one short phrase, the same for every slide; long or bulleted instructions make the voice vary more. If it still bothers you, choose `voicevox` (the speaker is fixed) or `irodori` (it sends the same seed with every slide; see below). If you fix the narration of one slide only, only that slide is made again, in a new request, so its tone may differ from its neighbors; to make all slides again in the same run, delete the `audio/` folder.
 - When you reach the requests-per-minute rate limit (common on the free tier), `render` does not stop: it will wait about a minute and continue, up to three times per slide, and prints a line such as `Gemini の 1 分あたりの要求数の上限に達しました。61秒待って続けます（1/3）` to standard error. A wait is only for the per-minute limit.
 - The free tier allows about 10 requests per day per model (as of 2026-12-08; this can change). One slide is one request, so a 10-slide deck is roughly one video per day. When the daily limit is reached, `render` stops at once with an error instead of waiting, and the message tells you the local time from which you can run it again. The audio already made stays in `audio/`, so the next `render` (the next day) continues from where it stopped.
 

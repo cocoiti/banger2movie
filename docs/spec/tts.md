@@ -134,6 +134,17 @@
 
 - クレジットの文言は `読み上げ: Google Gemini TTS`（モデルと声の名前は入れない）。
 
+#### 声のそろい方
+
+Gemini では、1本の動画の中でスライドが変わっても声がそろうことを保証しない。CLI はスライドごとに別の要求で合成する。
+
+- 定義済みの声（`Kore` など）でも、声の高さ・調子が要求ごと（スライドごと）に揺れうる。
+- CLI は揺れを抑える項目を送らない。要求の本文に `seed`・`temperature` を足さず、前のスライドの回を引き継がず（`previous_interaction_id` を送らない）、声を作る API（`POST /v1beta/voices`）を使わない。`generation_config` は `speech_config` だけのまま。理由・公式の文書で確かめたこと・実測は docs/adr/2026-12-08-gemini-voice-consistency.md。
+- 揺れを小さくする使い方: `voice.instruction` を空か短い 1 句にして全スライドで同じにする。長い指示や箇条の多い指示を書かない。
+- 揺れが気になるときの選び方: `voicevox`（話者が固定）か、すべてのスライドに seed を送る `irodori`（下の「Irodori-TTS」の「声のそろい方」）。
+- 台本を 1 枚だけ直すと、その 1 枚だけを別の要求で作り直すので、その 1 枚の調子が前後と変わりうる。全部を同じ回で作り直したいときは `audio/` を消す。
+- CLI は声のそろい方を測らず、揺れを知らせる行も出さない。
+
 #### README と SKILL への記載
 
 - リポジトリの `README.md`（英語）の Gemini の読み上げの説明に、次を書く。
@@ -141,6 +152,10 @@
   - 指示か速さを使って、話し方を台本と分けて送る前の版で作った音声は、次の `render` で作り直されること（`re-synthesized`）。
   - 無料枠などで 1 分あたりの要求数の上限（`rate limit`）に達したときは、1 分ほど待って（`wait`）続け、待ちの行が標準エラーに出ること。
   - 無料枠は 1 日 1 モデル 10 回（`10 requests per day`。2026-12-08 時点で、変わりうる）で、1 枚 1 回なので 10 枚の資料なら 1 日 1 本が目安であること。日の上限（`daily limit`）では止まり、次の日に続きから作れること。
+  - 声がスライドごとに揺れうること（`vary`。声の高さがスライドごとに目立って変わることがある、と書き、実測の数値は書かない）と、公式の文書に声を固定する方法（`seed`）が見つからなかったこと（確かめた日 `2026-12-08` を同じ段落に）。
+  - 揺れを小さくする使い方: `voice.instruction` を空か短い（`short`）1 句にして全スライドで同じにすること。
+  - 揺れが気になるときは `voicevox` か `irodori` を選ぶこと。
+  - 台本を 1 枚だけ直すとその 1 枚の調子が変わりうること。全部を同じ回で作り直したいときは `audio/` を消すこと。
 - スキル（`SKILL.md`）に書くことは [skill.md](skill.md) の「スキルの中身」。
 
 ### Irodori-TTS
@@ -403,3 +418,5 @@
 - **TTS-082**: TTS-061 の `render` のあと、`audio/*.json` の `key` が `["irodori", "irodori-tts", "", "明るく", <ref/me.wav の中身の SHA-256 の16進>, 1, 42, <台本>]` の JSON の文字列の SHA-256 と等しい。何も変えずにもう一度 `render` すると、模した Irodori への要求（`/health` と `/v1/audio/voices` を含む）が0回で、標準エラーに `参照音声を使います` が出ない。ファイルの名前だけを `ref/me2.wav` に変えて `voice.reference` を書き直して `render` すると、要求が0回になる。参照音声の中身を別の WAV に変えて `render` すると、`POST /v1/audio/voices` が1回、合成の要求が2回届き、`voice_id` が新しい中身の SHA-256 の先頭 16 文字のものになる。`voice.reference` を消して `render` すると、合成の要求が2回届き、`POST /v1/audio/voices` は届かず、本文の `voice` が `none` になる。参照音声のない `voice: {engine: irodori}` の作業フォルダの `audio/*.json` の `key` は、`["irodori", "irodori-tts", "落ち着いた、聞き取りやすい女性の声", "穏やかに、はっきりと話す", "", 1, 42, <台本>]` の JSON の文字列の SHA-256 と等しい
 - **TTS-083**: `voice: {engine: irodori}` の2枚の作業フォルダの `audio/` に、シードのない並び `["irodori", "irodori-tts", "落ち着いた、聞き取りやすい女性の声", "穏やかに、はっきりと話す", "", 1, <台本>]` の JSON の文字列の SHA-256 を `key` に持つ `001.json`・`002.json` と、対になる `.wav` を置いて、模した Irodori で `render` すると、合成の要求が2回届き、`audio/*.json` の `key` が、シードを入れた並び `["irodori", "irodori-tts", "落ち着いた、聞き取りやすい女性の声", "穏やかに、はっきりと話す", "", 1, 42, <台本>]` の SHA-256 になる
 - **TTS-084**: リポジトリの `README.md` に `voice.seed` の文字列があり、`voice.seed` のある行のどれかに `re-synthesized` がある（シードを変えるとすべてのスライドが作り直されることの説明として）。`google cloud`・`oauth`・`youtube-client.json`・`quota`・`upload`（大文字と小文字を区別しない）の文字列がない
+- **TTS-085**: リポジトリの `README.md` の Gemini の読み上げの説明に、`vary`、`seed`、`2026-12-08`、`voice.instruction`、`short`、`voicevox`、`irodori`、`audio/` の文字列がある（声がスライドごとに揺れうること、公式の文書に声を固定する方法が見つからなかったこと、指示を短くすること、揺れが気になるときの選び方、1 枚だけ直したときの調子の変わりと全部の作り直し方の説明として）。`google cloud`・`oauth`・`youtube-client.json`・`quota`・`upload`（大文字と小文字を区別しない）の文字列がない
+- **TTS-086**: TTS-038 と同じ2枚の `script.yaml` を `render` したとき、模した Gemini に届く2回の本文のどの階層にも `seed`・`temperature`・`previous_interaction_id` のキーがなく、`generation_config` のキーが `speech_config` だけになる
