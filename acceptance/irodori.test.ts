@@ -1009,7 +1009,7 @@ describe("1 枚目の音声を参照音声にする（voice.firstSlideAsReferenc
     }
   });
 
-  test("TTS-092: true のときの key は、1枚目が今の並び、2・3枚目が声の説明 空と基準の WAV の SHA-256", async () => {
+  test("TTS-092: true のときの key は、1枚目が今の並び、2・3枚目が声の説明 空と基準の WAV のハッシュ値", async () => {
     await first();
     const base = sha64(await wavBytes("001.wav"));
     expect(base).toMatch(/^[0-9a-f]{64}$/);
