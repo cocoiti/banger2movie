@@ -18,7 +18,8 @@ import { wavDuration } from "./wav.js";
  * そのため Irodori の要求だけ、待ちを延ばした接続の設定（`Agent`）を通して送る（`FormData` も `undici` のものにそろえる）。
  * API キーは扱わない（環境変数からも設定からも読まず、`Authorization` のヘッダーも付けない）。
  * 参照音声（`voice.reference`）があるときは、合成の前に `POST /v1/audio/voices` でサーバに登録し、登録した声で読み上げる。
- * 決定の経緯は docs/adr/2026-12-08-irodori-undici-timeout.md と docs/adr/2026-12-08-irodori-reference-voice.md。
+ * 合成の要求には、シード（`irodori.seed`）を必ず入れる（1本の動画の中で声をそろえるため）。
+ * 決定の経緯は docs/adr/2026-12-08-irodori-seed-fixed.md と docs/adr/2026-12-08-irodori-reference-voice.md。
  */
 
 export const IRODORI_URL_ENV = "IRODORI_URL";
@@ -183,25 +184,28 @@ function assertReferenceRead(voice: IrodoriVoice, reference: IrodoriReference | 
 }
 
 /**
- * 音声のキーの、台本の前までの値（エンジン・モデル・声の説明・話し方・参照音声の欄・速さ）。
- * 参照音声の欄は、参照音声がなければ `""`（参照音声を使わずに作ってある音声のキーを変えない）、あれば中身の SHA-256。
+ * 音声のキーの、台本の前までの値（エンジン・モデル・声の説明・話し方・参照音声の欄・速さ・シード）。
+ * 参照音声の欄は、参照音声がなければ `""`、あれば中身の SHA-256。
  * 参照音声があるときの声の説明は `""`（`voice.voiceCaption` は書けない）。
+ * シードは数のまま入る。シードのない並びで作ってある音声（シードを送らずに合成したもの）は、キーが合わずに作り直す。
  */
 export function irodoriKeyParts(voice: IrodoriVoice, reference?: IrodoriReference): unknown[] {
   assertReferenceRead(voice, reference);
-  return [voice.engine, irodoriModel(voice), voice.voiceCaption, voice.styleCaption, reference?.sha256 ?? "", voice.speed];
+  return [voice.engine, irodoriModel(voice), voice.voiceCaption, voice.styleCaption, reference?.sha256 ?? "", voice.speed, voice.seed];
 }
 
 /**
  * `POST /v1/audio/speech` に送る本文。`input` は台本だけ。話し方なしのときは `irodori.style_caption` を入れない。
+ * `irodori.seed` は、参照音声と話し方のあり・なしによらず必ず入れる（省くと、サーバが要求ごとに乱数のシードを選び、スライドごとに声が揺れる）。
  * 参照音声がないときは `voice` が `"none"` で、声の説明を `irodori.voice_caption` に入れる。
- * 参照音声があるときは `voice` が参照音声の ID で、`irodori.voice_caption` を入れない（話し方もなければ `irodori` そのものを入れない）。
+ * 参照音声があるときは `voice` が参照音声の ID で、`irodori.voice_caption` を入れない。
  */
 export function irodoriRequestBody(text: string, voice: IrodoriVoice, reference?: IrodoriReference): unknown {
   assertReferenceRead(voice, reference);
   const irodori = {
     ...(reference === undefined ? { voice_caption: voice.voiceCaption } : {}),
     ...(voice.styleCaption === "" ? {} : { style_caption: voice.styleCaption }),
+    seed: voice.seed,
   };
   return {
     model: irodoriModel(voice),
@@ -209,7 +213,7 @@ export function irodoriRequestBody(text: string, voice: IrodoriVoice, reference?
     voice: reference?.voiceId ?? "none",
     response_format: "wav",
     speed: voice.speed,
-    ...(Object.keys(irodori).length === 0 ? {} : { irodori }),
+    irodori,
   };
 }
 

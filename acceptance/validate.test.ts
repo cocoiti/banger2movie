@@ -417,4 +417,36 @@ describe("irodori の参照音声", () => {
     }
     expect(fake.requests).toHaveLength(0);
   });
+
+  test("SCRIPT-018: voice.seed は 0 以上 2147483647 以下の整数だけ通り、範囲の外・小数・数でない値・エンジン違いは path 付きの誤りで、サーバにはつながない", async () => {
+    for (const seed of ["0", "42", "2147483647"]) {
+      const ok = await validateVoice(`  engine: irodori\n  seed: ${seed}\n`);
+      expect(ok.errors, seed).toEqual([]);
+      expect(ok.code, seed).toBe(0);
+    }
+    await put("ref/me.wav", Buffer.from("RIFFdummy"));
+    const withReference = await validateVoice("  engine: irodori\n  reference: ref/me.wav\n  seed: 7\n");
+    expect(withReference.errors).toEqual([]);
+    expect(withReference.code).toBe(0);
+
+    const wrong: [string, string][] = [
+      ["-1", "0 以上 2147483647 以下の整数にしてください（-1）"],
+      ["2147483648", "0 以上 2147483647 以下の整数にしてください（2147483648）"],
+      ["1.5", "0 以上 2147483647 以下の整数にしてください（1.5）"],
+      ['"a"', '整数にしてください（"a"）'],
+      ["true", "整数にしてください（true）"],
+    ];
+    for (const [seed, message] of wrong) {
+      const result = await validateVoice(`  engine: irodori\n  seed: ${seed}\n`);
+      expect(result.code, seed).toBe(1);
+      expect(result.errors, seed).toContainEqual({ path: "voice.seed", message });
+    }
+
+    for (const [engine, name] of [["", "voicevox"], ["  engine: voicevox\n", "voicevox"], ["  engine: gemini\n", "gemini"]] as const) {
+      const { errors, code } = await validateVoice(`${engine}  seed: 1\n`);
+      expect(code, name).toBe(1);
+      expect(errors, name).toContainEqual({ path: "voice.seed", message: `${name} では指定できません` });
+    }
+    expect(fake.requests).toHaveLength(0);
+  });
 });

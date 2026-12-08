@@ -76,6 +76,8 @@ export interface IrodoriVoice {
   styleCaption: string;
   /** 参照音声（`voice.reference`）。省いたときは undefined（参照音声を使わない）。 */
   reference: VoiceReference | undefined;
+  /** シード（`voice.seed`）。省いたときは既定の `42`。すべてのスライドの合成に同じ値を送る（docs/spec/tts.md の「声のそろい方」）。 */
+  seed: number;
 }
 
 /** 参照音声のファイルの場所（docs/spec/tts.md の「参照音声」）。 */
@@ -113,6 +115,8 @@ export const VOICE_TEXT_MAX_LENGTH = 500;
 export const VOICE_REFERENCE_EXTENSIONS = [".wav", ".flac", ".mp3", ".m4a", ".ogg", ".opus", ".aac", ".webm"] as const;
 /** `voice.reference` のファイルの大きさの上限（20MB）。 */
 export const VOICE_REFERENCE_MAX_BYTES = 20 * 1024 * 1024;
+/** `voice.seed` の上限（符号付き 32 bit の整数の最大）。下限は 0。 */
+export const VOICE_SEED_MAX = 2_147_483_647;
 
 const OUTSIDE_WORK_DIR = "script.yaml のあるフォルダの中の相対パスにしてください";
 
@@ -121,7 +125,7 @@ export const DEFAULTS = {
   video: { width: 1920, height: 1080, fps: 30 },
   voice: { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1.0 },
   geminiVoice: { engine: "gemini", speaker: "Kore", speed: 1.0 },
-  irodoriVoice: { engine: "irodori", speed: 1.0, voiceCaption: "落ち着いた、聞き取りやすい女性の声", styleCaption: "穏やかに、はっきりと話す" },
+  irodoriVoice: { engine: "irodori", speed: 1.0, voiceCaption: "落ち着いた、聞き取りやすい女性の声", styleCaption: "穏やかに、はっきりと話す", seed: 42 },
   pause: 0.5,
   skip: false,
   local: false,
@@ -139,6 +143,7 @@ const VOICE_KEY_ENGINES = {
   voiceCaption: ["irodori"],
   styleCaption: ["irodori"],
   reference: ["irodori"],
+  seed: ["irodori"],
 } as const satisfies Record<string, readonly TtsEngineName[]>;
 const VOICE_KEYS = ["engine", "speed", ...Object.keys(VOICE_KEY_ENGINES)];
 const SLIDE_KEYS = ["image", "text", "notes", "narration", "pause", "skip"];
@@ -408,6 +413,10 @@ async function checkVoice(voice: Record<string, unknown> | undefined, workDir: s
     // 参照音声が声を決めるので、声の説明とは併せて書けない。参照音声そのものの誤りとは別に報告する。
     if (referenceWritten && Object.hasOwn(v, "voiceCaption")) c.add("voice.reference", "voice.voiceCaption と併せては指定できません");
   }
+  // エンジンに合わないシードは、その誤りだけを報告し、型と範囲は確かめない。
+  const seed = allowed("seed")
+    ? c.number(v, "seed", path, { label: `0 以上 ${VOICE_SEED_MAX} 以下の整数`, integer: true, test: (n) => n >= 0 && n <= VOICE_SEED_MAX })
+    : undefined;
   switch (engine) {
     case "gemini":
       return { engine, speaker: speaker ?? DEFAULTS.geminiVoice.speaker, speed, instruction, model };
@@ -420,6 +429,7 @@ async function checkVoice(voice: Record<string, unknown> | undefined, workDir: s
         voiceCaption: referenceWritten ? "" : (voiceCaption ?? DEFAULTS.irodoriVoice.voiceCaption),
         styleCaption: styleCaption ?? DEFAULTS.irodoriVoice.styleCaption,
         reference,
+        seed: seed ?? DEFAULTS.irodoriVoice.seed,
       };
     case "voicevox":
       return { engine, speaker: speaker ?? DEFAULTS.voice.speaker, style: style ?? DEFAULTS.voice.style, speed };

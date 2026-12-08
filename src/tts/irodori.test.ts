@@ -404,10 +404,15 @@ describe("close", () => {
 });
 
 describe("irodoriKeyParts", () => {
-  test("エンジン・モデル・声の説明・話し方・参照音声の欄（空）・速さの順で、モデルは既定で埋める", () => {
+  test("エンジン・モデル・声の説明・話し方・参照音声の欄（空）・速さ・シードの順で、モデルは既定で埋める", () => {
     expect(IRODORI_DEFAULT_MODEL).toBe("irodori-tts");
-    expect(irodoriKeyParts(voice)).toEqual(["irodori", "irodori-tts", "落ち着いた、聞き取りやすい女性の声", "穏やかに、はっきりと話す", "", 1]);
-    expect(irodoriKeyParts({ engine: "irodori", speed: 1.2, model: "m", voiceCaption: "低め", styleCaption: "", reference: undefined })).toEqual(["irodori", "m", "低め", "", "", 1.2]);
+    expect(irodoriKeyParts(voice)).toEqual(["irodori", "irodori-tts", "落ち着いた、聞き取りやすい女性の声", "穏やかに、はっきりと話す", "", 1, 42]);
+    expect(irodoriKeyParts({ engine: "irodori", speed: 1.2, model: "m", voiceCaption: "低め", styleCaption: "", reference: undefined, seed: 7 })).toEqual(["irodori", "m", "低め", "", "", 1.2, 7]);
+  });
+
+  test("シードは数のまま入り、0 も 0 のまま入る", () => {
+    expect(irodoriKeyParts({ ...voice, seed: 0 }).at(-1)).toBe(0);
+    expect(irodoriKeyParts({ ...voice, seed: 2_147_483_647 }).at(-1)).toBe(2_147_483_647);
   });
 });
 
@@ -436,12 +441,12 @@ describe("参照音声のキーと本文", () => {
   test("キーは声の説明が空で、参照音声の欄が中身の SHA-256（ファイルの名前は入らない）", async () => {
     const first = await withReference("me.wav");
     const renamed = await withReference("me2.wav");
-    const expected = ["irodori", "irodori-tts", "", "明るく", REFERENCE_SHA256, 1];
+    const expected = ["irodori", "irodori-tts", "", "明るく", REFERENCE_SHA256, 1, 42];
     expect(irodoriKeyParts(first.voice, first.reference)).toEqual(expected);
     expect(irodoriKeyParts(renamed.voice, renamed.reference)).toEqual(expected);
   });
 
-  test("本文の voice は参照音声の ID で、voice_caption を入れず、話し方だけを irodori に入れる", async () => {
+  test("本文の voice は参照音声の ID で、voice_caption を入れず、話し方とシードだけを irodori に入れる", async () => {
     const { voice: referenced, reference } = await withReference();
     expect(irodoriRequestBody("こんにちは", referenced, reference)).toEqual({
       model: "irodori-tts",
@@ -449,18 +454,19 @@ describe("参照音声のキーと本文", () => {
       voice: REFERENCE_ID,
       response_format: "wav",
       speed: 1,
-      irodori: { style_caption: "明るく" },
+      irodori: { style_caption: "明るく", seed: 42 },
     });
   });
 
-  test("話し方なしのときは irodori そのものを入れない", async () => {
+  test("話し方なしのときも irodori を入れ、中身はシードだけになる", async () => {
     const { voice: referenced, reference } = await withReference("me.wav", "");
-    expect(irodoriRequestBody("a", referenced, reference)).toEqual({
+    expect(irodoriRequestBody("a", { ...referenced, seed: 9 }, reference)).toEqual({
       model: "irodori-tts",
       input: "a",
       voice: REFERENCE_ID,
       response_format: "wav",
       speed: 1,
+      irodori: { seed: 9 },
     });
   });
 
@@ -580,15 +586,22 @@ describe("registerReference", () => {
 });
 
 describe("irodoriRequestBody", () => {
-  test("input は台本だけで、voice は none、声の説明と話し方は irodori に入れる", () => {
+  test("input は台本だけで、voice は none、声の説明・話し方・シードは irodori に入れる", () => {
     expect(irodoriRequestBody("こんにちは", { ...voice, speed: 1.2, model: "m-script" })).toEqual({
       model: "m-script",
       input: "こんにちは",
       voice: "none",
       response_format: "wav",
       speed: 1.2,
-      irodori: { voice_caption: "落ち着いた、聞き取りやすい女性の声", style_caption: "穏やかに、はっきりと話す" },
+      irodori: { voice_caption: "落ち着いた、聞き取りやすい女性の声", style_caption: "穏やかに、はっきりと話す", seed: 42 },
     });
+  });
+
+  test("シードは書かれた値を JSON の整数で入れ、0 も省かない", () => {
+    for (const seed of [0, 7, 2_147_483_647]) {
+      const body = JSON.stringify(irodoriRequestBody("a", { ...voice, seed }));
+      expect(body).toContain(`"seed":${seed}}`);
+    }
   });
 
   test("話し方なしのときは style_caption を入れず、声の説明は書かれたまま（前後の空白も削らない）", () => {
@@ -598,7 +611,7 @@ describe("irodoriRequestBody", () => {
       voice: "none",
       response_format: "wav",
       speed: 1,
-      irodori: { voice_caption: " 低めの声 " },
+      irodori: { voice_caption: " 低めの声 ", seed: 42 },
     });
   });
 });

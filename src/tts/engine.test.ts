@@ -26,6 +26,7 @@ describe("voiceKeyParts", () => {
       "穏やかに、はっきりと話す",
       "",
       1,
+      42,
     ]);
   });
 });
@@ -40,7 +41,7 @@ describe("readVoiceReference", () => {
       // "abc" の SHA-256。
       const sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
       expect(reference).toMatchObject({ sha256, voiceId: "banger2movie-ba7816bf8f01cfea" });
-      expect(await voiceKeyParts(voice, {}, reference)).toEqual(["irodori", "irodori-tts", "", "穏やかに、はっきりと話す", sha256, 1]);
+      expect(await voiceKeyParts(voice, {}, reference)).toEqual(["irodori", "irodori-tts", "", "穏やかに、はっきりと話す", sha256, 1, 42]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
