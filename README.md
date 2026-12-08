@@ -1,6 +1,6 @@
 # banger2movie
 
-Turn a [banger.page](https://banger.page/) presentation into a narrated video. The narration is written by an AI agent (Claude Code), read aloud by [VOICEVOX](https://voicevox.hiroshiba.jp/), and joined with the slides into `video.mp4` by ffmpeg. You then put the video on YouTube yourself, in YouTube Studio. (Work in progress.)
+Turn a [banger.page](https://banger.page/) presentation into a narrated video. The narration is written by an AI agent (Claude Code), read aloud by [VOICEVOX](https://voicevox.hiroshiba.jp/) (or another engine you choose), and joined with the slides into `video.mp4` by ffmpeg. You then put the video on YouTube yourself, in YouTube Studio. (Work in progress.)
 
 This README has two parts: [For humans](#for-humans) (what you do and decide) and [For agents](#for-agents) (what an AI agent running the skill must follow). Design notes: [docs/design/concept.md](docs/design/concept.md) (in Japanese).
 
@@ -12,15 +12,17 @@ This README has two parts: [For humans](#for-humans) (what you do and decide) an
 2. The agent fetches it, writes the narration, and renders `video.mp4` and `description.txt`.
 3. You check the video, and put it on YouTube yourself in YouTube Studio.
 
-You never need an LLM API key for the narration: the agent writes it itself. (A Gemini API key is needed only if you choose the optional Gemini text-to-speech.)
+You never need an LLM API key for the narration: the agent writes it itself. (A Gemini API key is needed only if you choose the optional Gemini text-to-speech; the optional Irodori-TTS needs no key.)
 
 ### Requirements
 
 - Node.js 22.12 or later
 - Google Chrome or Chromium (to draw the slides; set `CHROME_PATH` if it is not found)
 - ffmpeg (`brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Ubuntu)
-- a text-to-speech engine: a VOICEVOX engine running on your machine, or a Gemini API key (see [Choosing a voice engine](#choosing-a-voice-engine))
+- a text-to-speech engine: a VOICEVOX engine running on your machine, a Gemini API key, or an Irodori-TTS server running on your machine (see [Choosing a voice engine](#choosing-a-voice-engine))
 - Claude Code, to use the skill
+
+Supported environments: macOS (arm64 and amd64) and Ubuntu. Windows is not supported for now. If you use Windows, run everything inside WSL2 with Ubuntu. That setup has not been checked yet: whether it works on WSL2 is still to be confirmed by a person, so treat it as untested.
 
 ### Install
 
@@ -50,16 +52,16 @@ or, for a deck that is not published yet, give the path of the deck folder. The 
 
 ### Choosing a voice engine
 
-Two engines can read the narration aloud. If you say nothing, the agent uses VOICEVOX. Tell the agent which one you want (and which voice), or set it yourself with `fetch --engine <voicevox|gemini> [--speaker <name>]` or `voice` in `script.yaml`.
+Three engines can read the narration aloud. If you say nothing, the agent uses VOICEVOX. Tell the agent which one you want (and which voice), or set it yourself with `fetch --engine <voicevox|gemini|irodori> [--speaker <name>]` or `voice` in `script.yaml`.
 
-| | VOICEVOX (default) | Gemini TTS (optional) |
-|---|---|---|
-| What you need | Docker, to run the VOICEVOX engine on your machine | A Gemini API key in the `GEMINI_API_KEY` environment variable |
-| Cost | Free | Calls to the Gemini API may be billed by Google |
-| Where the text goes | Stays on your machine | The narration text of each slide (and `voice.instruction`) is sent to Google. On the free tier, Google may use what you send to improve its products; the paid tier is handled differently (see the [Gemini API terms](https://ai.google.dev/gemini-api/terms)) |
-| Default voice | ずんだもん | `Kore` (default model `gemini-3.8-flash-tts`) |
-| Credit in `description.txt` | `VOICEVOX:<voice>` | `読み上げ: Google Gemini TTS` |
-| Setup | [Text-to-speech (VOICEVOX)](#text-to-speech-voicevox) | [Text-to-speech (Gemini, optional)](#text-to-speech-gemini-optional) |
+| | VOICEVOX (default) | Gemini TTS (optional) | Irodori-TTS (optional) |
+|---|---|---|---|
+| What you need | Docker, to run the VOICEVOX engine on your machine | A Gemini API key in the `GEMINI_API_KEY` environment variable | An Irodori-TTS server running on your machine (no API key) |
+| Cost | Free | Calls to the Gemini API may be billed by Google | Free (it uses your machine's power) |
+| Where the text goes | Stays on your machine | The narration text of each slide (and `voice.instruction`) is sent to Google. On the free tier, Google may use what you send to improve its products; the paid tier is handled differently (see the [Gemini API terms](https://ai.google.dev/gemini-api/terms)) | Stays on your machine |
+| Default voice | ずんだもん | `Kore` (default model `gemini-3.8-flash-tts`) | A voice described in words (`voice.voiceCaption`), or your own reference audio (`voice.reference`) |
+| Credit in `description.txt` | `VOICEVOX:<voice>` | `読み上げ: Google Gemini TTS` | `読み上げ: Irodori-TTS` |
+| Setup | [Text-to-speech (VOICEVOX)](#text-to-speech-voicevox) | [Text-to-speech (Gemini, optional)](#text-to-speech-gemini-optional) | [Text-to-speech (Irodori-TTS, optional)](#text-to-speech-irodori-tts-optional) |
 
 ### Check the result
 
@@ -89,6 +91,12 @@ YouTube's screens and rules change from time to time; see YouTube Help on [video
 - The copyright of a banger.page presentation stays with its author. Use other people's presentations only with their permission. When a deck may not be yours, `fetch` shows a notice and asks you to confirm.
 - Follow the [VOICEVOX terms of use](https://voicevox.hiroshiba.jp/term/) and the terms of the voice you use (the default is ずんだもん). The credit (for example `VOICEVOX:ずんだもん`) is written to `description.txt`; keep it in the video description.
 - Follow the [YouTube Terms of Service](https://www.youtube.com/t/terms).
+- Irodori-TTS (checked in the primary sources on 2026-12-08; the licenses may change, so read them again before you rely on this):
+  - The model `Aratako/Irodori-TTS-v5-Small` is under the MIT license ([model card](https://huggingface.co/Aratako/Irodori-TTS-v5-Small)). The model card adds ethical restrictions: do not clone or impersonate an individual's voice (a voice actor, a celebrity, a public figure and so on) without their explicit consent; do not use it for deepfakes or to deceive or spread misinformation. A voice made from text alone can happen to resemble a real person. You are responsible for checking that what you make is lawful where you are.
+  - The audio codec `Aratako/Semantic-DACVAE-Japanese-32dim` is under the MIT license ([model card](https://huggingface.co/Aratako/Semantic-DACVAE-Japanese-32dim)).
+  - The watermark library SilentCipher: its code is under the MIT license ([LICENSE](https://github.com/sony/silentcipher/blob/master/LICENSE)). The license of its model weights ([Sony/SilentCipher](https://huggingface.co/Sony/SilentCipher)) has not been checked.
+  - Not checked: the license conditions of the weights of `facebook/dacvae-watermarked`, which the codec comes from (its model card says `apache-2.0`). The server code `Aratako/Irodori-TTS` is under the MIT license, but its README says to see the model card for the weights.
+  - banger2movie does not include or distribute any of these models. Use reference audio (`voice.reference`) only for a voice whose owner has allowed it. The credit `読み上げ: Irodori-TTS` is written to `description.txt`; keep it in the video description.
 
 ### Using the CLI without an agent
 
@@ -100,13 +108,20 @@ banger2movie render out/<user>-<slug>                 # video.mp4 and descriptio
 # then check video.mp4 and put it on YouTube in YouTube Studio
 ```
 
-`banger2movie <command> --help` shows the options. Settings are read with `banger2movie config get <key>` and written with `config set <key> <value>` (`username`, `voicevoxUrl`, `geminiModel`). API keys are never stored in the config.
+`banger2movie <command> --help` shows the options. Settings are read with `banger2movie config get <key>` and written with `config set <key> <value>` (`username`, `voicevoxUrl`, `geminiModel`, `irodoriUrl`). API keys are never stored in the config.
+
+### Where files live, and how to remove them
+
+- Settings (`config set`) are in `$XDG_CONFIG_HOME/banger2movie`, or `~/.config/banger2movie` when `XDG_CONFIG_HOME` is not set. Delete that folder to forget them.
+- The working folder (`out/<user>-<slug>/`) holds `script.yaml`, `video.mp4` and `description.txt`, plus three folders that are only a cache: `audio/` (the speech for each slide), `slides/` (the slide images) and `source/` (the saved deck). You can delete them at any time; the next `fetch` or `render` makes them again (a deleted `audio/` means the speech is synthesized again). Keep `script.yaml` unless you want to throw the narration away.
+- The skill is removed with `banger2movie skill uninstall` (add `--project` if you installed it with `--project`).
+- To remove the command itself, delete the cloned folder. If you ran `npm link`, run `npm unlink -g banger2movie` first (in the cloned folder, `npm unlink` also works).
 
 ### Setup details
 
 #### Text-to-speech (VOICEVOX)
 
-`banger2movie render` reads the narration aloud with a [VOICEVOX](https://voicevox.hiroshiba.jp/) engine running on your machine. Start the official engine image (CPU version, port 50021; the `cpu-latest` tag supports both arm64 and amd64) with Docker:
+`banger2movie render` reads the narration aloud with a [VOICEVOX](https://voicevox.hiroshiba.jp/) engine running on your machine. Start the official engine image (CPU version, port 50021; the `cpu-latest` tag supports both arm64 and amd64) with Docker. `--rm` removes the container when you stop it, and `127.0.0.1:` opens the port only to your own machine (without it, other machines on your network could reach the engine):
 
 ```sh
 docker run --rm -p 127.0.0.1:50021:50021 voicevox/voicevox_engine:cpu-latest
@@ -128,6 +143,18 @@ Instead of VOICEVOX, you can use Google's Gemini API text-to-speech by setting `
 - Earlier versions put the instruction and the speed in front of the narration, and Gemini read them aloud. Audio that was made with an instruction or a speed other than `1.0` is therefore re-synthesized on the next `render`; audio made with neither is kept.
 - When you reach the requests-per-minute rate limit (common on the free tier), `render` does not stop: it will wait about a minute and continue, up to three times per slide, and prints a line such as `Gemini の 1 分あたりの要求数の上限に達しました。61秒待って続けます（1/3）` to standard error. A wait is only for the per-minute limit.
 - The free tier allows about 10 requests per day per model (as of 2026-12-08; this can change). One slide is one request, so a 10-slide deck is roughly one video per day. When the daily limit is reached, `render` stops at once with an error instead of waiting, and the message tells you the local time from which you can run it again. The audio already made stays in `audio/`, so the next `render` (the next day) continues from where it stopped.
+
+#### Text-to-speech (Irodori-TTS, optional)
+
+[Irodori-TTS](https://github.com/Aratako/Irodori-TTS) is a Japanese text-to-speech model. Instead of VOICEVOX, you can have a server of [Aratako/Irodori-TTS-Server](https://github.com/Aratako/Irodori-TTS-Server) (an OpenAI-compatible HTTP server) on your machine read the narration, by setting `voice.engine: irodori` in `script.yaml` (or `banger2movie fetch ... --engine irodori` for the draft). banger2movie neither starts nor stops the server, needs no API key (start the server without one; `IRODORI_API_KEY` is not read), and sends nothing outside your machine.
+
+- Start the server yourself, for example `uv run --no-sync python -m irodori_openai_tts --host 127.0.0.1 --port 8088` in the server's folder. The URL defaults to `http://127.0.0.1:8088`. To use another one, set the `IRODORI_URL` environment variable or `banger2movie config set irodoriUrl <URL>` (`IRODORI_URL` takes precedence).
+- The voice is decided by words, not by a list of names: `voice.voiceCaption` describes the voice (default `落ち着いた、聞き取りやすい女性の声`) and `voice.styleCaption` the way of speaking (default `穏やかに、はっきりと話す`). Neither is read aloud. `voice.model` (default `irodori-tts`) is the model name passed to the server; which model is really used depends on how you started the server.
+- Reference audio: `voice.reference` is the path (relative to `script.yaml`, inside the working folder) of an audio file whose voice is the model for the narration. It replaces `voice.voiceCaption`. `render` registers the file with the server, and the registered voice stays on the server (banger2movie does not delete it). Use only a voice whose owner has allowed it (see [Terms and credits](#terms-and-credits)).
+- Speed (as checked on 2026-12-08): with `uv` directly on Apple Silicon (MPS), about 7 seconds of speech took 21 seconds the first time. With the official Docker image on CPU, 6.9 seconds of speech took about 140 seconds. On Apple Silicon, running it with `uv` is much faster than Docker.
+- Docker on Apple Silicon (as checked on 2026-12-08): the official Docker image cannot be built on linux/arm64, because there is no wheel of torchcodec for it. It builds as linux/amd64 (under Rosetta) once `cmake` is added to the Dockerfile, because there is no wheel of sentencepiece 0.1.99 for Python 3.12. If you run it in Docker, use `--rm` and open the port only to your machine (`-p 127.0.0.1:8088:8088`), as with VOICEVOX.
+- To check that the server is up: `GET /health` answers 200 with JSON (`status` is `ok`, and `runtime.loaded` tells whether the model is loaded). The reply is a WAV of 48 kHz, mono, 16 bit.
+- When the server is busy or still loading the model (HTTP 503), `render` waits and tries again, up to three times per slide. When it cannot connect, `render` stops and tells you the URL.
 
 #### Video (ffmpeg)
 
@@ -183,6 +210,7 @@ The fields and their rules are in the table in [skill/SKILL.md](skill/SKILL.md).
 - Do not leave out the notice that `fetch` prints for someone else's deck: show its text to the human as is, and do not add `--yes` without their consent (and do not rerun with `--yes` on your own).
 - Do not delete a written `script.yaml` (`--force`) unless the human says it may be discarded.
 - Do not switch `voice.engine` to `gemini` unless the human asked for it and agreed after being told about the cost, that the text is sent to Google, and how the free tier may use it.
+- Do not write `voice.reference` (reference audio) unless the human named the file and said that the owner of the voice has allowed it. Tell them first that the registered voice stays on the Irodori-TTS server. If the permission cannot be confirmed, suggest `voice.voiceCaption` instead.
 - Do not ask for the Gemini API key, and do not write or print it (in `script.yaml`, the config, the conversation or command arguments); the human sets `GEMINI_API_KEY` in their own environment.
 
 ## Development
