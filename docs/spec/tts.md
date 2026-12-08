@@ -11,7 +11,7 @@
 - **音声のファイル**: 作業フォルダの `audio/<3桁の番号>.wav` と、作ったときの情報 `audio/<3桁の番号>.json`。`.json` は `{"key": "<キー>", "duration": <秒>}` で、`duration` は小数3桁までの秒。
 - **キー**: 次の値（どれも既定値と設定を埋めたあとの値）を、この順の配列にして JSON の文字列にしたものの SHA-256 の16進。同じキーなら同じ音声とみなす。配列の先頭がエンジンの名前なので、エンジンが違えばキーはぶつからない。
   - `voicevox`: エンジン・話者・スタイル・速さ・台本
-  - `gemini`: エンジン・モデル・声の名前・指示（`voice.instruction`）・速さ・台本
+  - `gemini`: エンジン・モデル・声の名前・指示（`voice.instruction`）・速さ・台本。話し方（「Gemini」の「話し方（style）」）が空でないときだけ、台本の直前に送る形の版 `speech-metadata-v1` を足す（エンジン・モデル・声の名前・指示・速さ・`speech-metadata-v1`・台本）。話し方が空（指示なしで速さが `1.0`）のときは版を足さない
 - **Gemini の API キー**: 環境変数 `GEMINI_API_KEY` の値（前後の空白を除いたもの）。
 
 ## 振る舞い
@@ -49,32 +49,68 @@
 
 #### モデル
 
-- 使うモデルは、`script.yaml` の `voice.model` → 設定の `geminiModel`（[cli.md](cli.md) の「設定」）→ 既定 `gemini-3.8-flash-tts` の順に、最初にあるもの。既定の値は Google の公式の文書で確かめたもの（確かめた日と出典は docs/adr/2026-12-03-gemini-tts-engine.md）。
+- 使うモデルは、`script.yaml` の `voice.model` → 設定の `geminiModel`（[cli.md](cli.md) の「設定」）→ 既定 `gemini-3.8-flash-tts` の順に、最初にあるもの。既定の値は Google の公式の文書で確かめたもの（確かめた日と出典は docs/adr/2026-12-08-gemini-speech-metadata-style.md）。
 
 #### 呼び方
 
 - 呼び先の origin は、環境変数 `BANGER2MOVIE_GEMINI_API_URL` が空でなければその値（末尾の `/` は除く）、なければ `https://generativelanguage.googleapis.com`。
-- スライドは `script.yaml` の順に1枚ずつ（並列にせず）、`POST <origin>/v1beta/models/<モデル>:generateContent` で合成する。本文は JSON で、`contents` に送る文、`generationConfig.responseModalities` に `["AUDIO"]`、`generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName` に声の名前を入れる。
-- 送る文: 指示があれば `<指示>: <台本>`、なければ台本だけ。指示は、`voice.instruction`（空文字・空白だけは指示なし）と速さの指定を、この順に `. ` でつないだもの。
-- 速さ: Gemini の API には速さの項目がないため、`voice.speed` が `1.0` でないときは、速さの指定 `Speak at about <speed>x the normal speed`（例 `Speak at about 1.2x the normal speed`）を指示に足す。`1.0` のときは何も足さない。音声の時間を伸び縮みさせる処理はしない。指示の文で伝えるため、実際の速さの効き方には幅がある。
+- スライドは `script.yaml` の順に1枚ずつ（並列にせず）、Gemini の Interactions API `POST <origin>/v1beta/interactions` で合成する。モデルは URL に入れず、本文の `model` で渡す。本文は次の形の JSON。
+
+  ```json
+  {
+    "model": "<モデル>",
+    "input": [
+      {
+        "type": "user_input",
+        "content": [
+          {
+            "type": "text",
+            "text": "<台本>",
+            "annotations": [{"type": "speech_metadata", "style": "<話し方>"}]
+          }
+        ]
+      }
+    ],
+    "response_format": {"type": "audio"},
+    "generation_config": {"speech_config": [{"voice": "<声の名前>"}]}
+  }
+  ```
+
+- `input[0].content[0].text` には台本だけを、書かれたままの文字列で入れる。指示と速さは台本に混ぜず、`annotations[0].style` にだけ入れる（API は `text` をそのまま読み上げるので、`text` に入れた指示は読み上げられる）。
+- 話し方（下の「話し方（style）」）が空のときは `annotations` を付けない。
+- `response_format` に `mime_type` は付けない。`stream`・`contents`・`systemInstruction`・`generationConfig` は送らない。
 - 要求ごとのタイムアウトは 120 秒。
+
+#### 話し方（style）
+
+- 話し方（`annotations[0].style` に入れる文字列）は、次の2つを、あるものだけ、この順に `. ` でつないだもの。どちらもなければ空。
+  1. 指示: `voice.instruction`。空文字・空白だけは指示なし。指示があるときは、書かれたままの文字列（訳したり切り詰めたりしない）。
+  2. 速さの句: `voice.speed` が `1.0` でないときの `Speak at about <speed>x the normal speed`（例 `Speak at about 1.2x the normal speed`）。`1.0` のときはなし。
+- 例: `voice.instruction: 明るく`・`voice.speed: 1.2` のとき `明るく. Speak at about 1.2x the normal speed`。
+- Gemini の API には速さの数値の項目がないため、速さは話し方の句で伝える。音声の時間を伸び縮みさせる処理はしない。句で伝えるため、実際の速さの効き方には幅がある。
 
 #### 音声の読み取り
 
-- 応答の `candidates[0].content.parts[]` のうち `inlineData` を持つものの `data`（base64）を読む。
-- `inlineData.mimeType` が `audio/wav`（または `audio/x-wav`）のときは、読んだバイト列をそのまま `audio/<番号>.wav` にする（モデルによっては既定で RIFF/WAV を返すため）。
-- ほかのときは PCM（16 bit・リトルエンディアン・1チャンネル）として読む。サンプリング周波数は `inlineData.mimeType`（例 `audio/L16;codec=pcm;rate=24000`）の `rate`（正の整数）、なければ 24000。PCM に 44 バイトの RIFF/WAV のヘッダーを付けて `audio/<番号>.wav` にする。
-- 長さは「音声のキャッシュ」と同じく WAV のヘッダーから求める。WAV として読めないときは、下の音声がないときと同じ誤りにする。
-- 応答に `inlineData` がない（`finishReason` が `SAFETY`・`OTHER` などのとき）、PCM が 0 バイト、`data` が base64 として読めないときは、再試行せずに終了コード 1、`error.code` が `tts-failed` で終わる。`error.message` は `Gemini から音声が返りませんでした（スライド <番号>、finishReason: <値、なければ なし>）`。
+- 応答の `steps[]` のうち `type` が `model_output` のものの `content[]` で、`type` が `audio` のものを順に集め、最後のものの `data`（base64）を読む。
+- 読んだバイト列の先頭 4 バイトが `RIFF` のときは、そのまま `audio/<番号>.wav` にする。
+- そうでないときは PCM（16 bit・リトルエンディアン・1チャンネル）として読み、44 バイトの RIFF/WAV のヘッダーを付けて `audio/<番号>.wav` にする。サンプリング周波数は、その content の `mime_type`（例 `audio/L16;codec=pcm;rate=24000`）に `rate=<正の整数>` があればその値、なければ 24000。
+- 長さは「音声のキャッシュ」と同じく WAV のヘッダーから求める。
+- 音声の content がない、`data` が base64 として読めない、読んだバイト列が 0 バイト、WAV として読めないときは、再試行せずに終了コード 1、`error.code` が `tts-failed` で終わる。`error.message` は `Gemini から音声が返りませんでした（スライド <番号>、finishReason: <値>）`。`<値>` は、応答の最上位の `status` が文字列ならその値、なければ `なし`。
 
 #### 再試行
 
-- HTTP の 429・500・503 のときだけ再試行する。再試行は最大 3 回（最初と合わせて最大 4 回の要求）。
-- 待ちは 2・4・8 秒。応答に `Retry-After`（整数の秒。日時の形は使わない）か、本文の `error.details` の `google.rpc.RetryInfo` の `retryDelay`（例 `30s`）があれば、その秒数（60 秒を上限に切り詰める）を使う。
-- 待ちの合計の上限は 60 秒で、次の待ちを足すと上限を超えるときは、待たずにそこで止める。
-- 再試行の前に、標準エラーに `Gemini が混み合っています。<秒>秒待って再試行します（<回数>/3）` を1回ごとに1行出す（`--json` のときも出す）。
-- 環境変数 `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS`（正の整数。既定 1000）を「1 秒に当たるミリ秒」とし、待ち・`Retry-After`・`retryDelay`・合計の上限のすべてに掛ける。標準エラーに出す秒数は掛ける前の値。
-- 再試行をやめたとき、最後の応答が 429 なら終了コード 1、`error.code` が `tts-quota-exceeded`、`error.message` が `Gemini の割り当て（クォータ）を超えました。しばらく待つか、Google AI Studio で利用の枠を確かめてください（HTTP 429）`。500・503 なら `tts-failed` で、`error.message` に状態コードを入れる。
+- HTTP の 429・500・503 のときだけ再試行する。再試行は最大 3 回（最初と合わせて最大 4 回の要求）。429 と 500・503 が混ざるときも、回数は共通で数える。
+- 429（1 分あたりの要求数の上限が主なので、待って続ける）:
+  - 待ちの秒数は、応答の `Retry-After`（整数の秒。日時の形は使わない）があればその値、なければ本文の `error.details` の `google.rpc.RetryInfo` の `retryDelay`（`^\d+(\.\d+)?s$` の形だけを読み、小数は切り上げる。例 `30s`）、どちらもない・読めない・0 以下のときは 60 秒。そのうえで 1 秒を足す（例: `retryDelay: 5s` なら 6 秒、どちらもなければ 61 秒、`Retry-After: 10` と `retryDelay: 30s` の両方があれば 11 秒）。
+  - 1 回の待ちの上限は 65 秒（1 秒を足したあとの値で比べる）。上限を超えるとき（例 `retryDelay: 300s`。1 日の枠などで、待っても続かない）は、待たずにそこで止める。`retryDelay: 64s` は 65 秒待って続け、`retryDelay: 65s` は待たずに止める。
+  - 待つ前に、標準エラーに `Gemini の 1 分あたりの要求数の上限に達しました。<秒>秒待って続けます（<回数>/3）` を1回ごとに1行出す（`--json` のときも出す。標準出力は JSON 1つだけのまま）。`<秒>` は 1 秒を足したあとの値。
+- 500・503:
+  - 待ちは、再試行の 1・2・3 回目でそれぞれ 2・4・8 秒。応答に `Retry-After`（整数の秒。日時の形は使わない）か、本文の `error.details` の `google.rpc.RetryInfo` の `retryDelay`（例 `30s`）があれば、その秒数（60 秒を上限に切り詰める）を使う。
+  - 500・503 の待ちの合計の上限は 60 秒で、次の待ちを足すと上限を超えるときは、待たずにそこで止める。この合計には 429 の待ちを足さない（429 の待ちは 1 回 65 秒の上限だけで比べる）。
+  - 再試行の前に、標準エラーに `Gemini が混み合っています。<秒>秒待って再試行します（<回数>/3）` を1回ごとに1行出す（`--json` のときも出す）。
+- どちらの行の `<回数>` も、共通で数えた再試行の回数（1〜3）。
+- 環境変数 `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS`（正の整数。既定 1000）を「1 秒に当たるミリ秒」とし、429 と 500・503 の実際に待つ時間に掛ける。標準エラーに出す秒数と、上限との比較は、掛ける前の秒で行う。
+- 再試行をやめたとき（3 回の再試行を使い切った、または上限で待たずに止めた）の誤りは、最後の応答の状態コードで決める。429 なら終了コード 1、`error.code` が `tts-quota-exceeded`、`error.message` が `Gemini の割り当て（クォータ）を超えました。しばらく待つか、Google AI Studio で利用の枠を確かめてください（HTTP 429）`。500・503 なら `tts-failed` で、`error.message` に状態コードを入れる。
 
 #### 誤りの形
 
@@ -89,6 +125,14 @@
 
 - クレジットの文言は `読み上げ: Google Gemini TTS`（モデルと声の名前は入れない）。
 
+#### README と SKILL への記載
+
+- リポジトリの `README.md`（英語）の Gemini の読み上げの説明に、次を書く。
+  - `voice.instruction` は話し方の短い指示で、台本には混ざらず、読み上げられないこと（`not read aloud`）。多くの場合は指示なしで足りること。例 `落ち着いた、聞き取りやすい声で`。
+  - 指示か速さを使って、話し方を台本と分けて送る前の版で作った音声は、次の `render` で作り直されること（`re-synthesized`）。
+  - 無料枠などで 1 分あたりの要求数の上限（`rate limit`）に達したときは、1 分ほど待って（`wait`）続け、待ちの行が標準エラーに出ること。
+- スキル（`SKILL.md`）に書くことは [skill.md](skill.md) の「スキルの中身」。
+
 ### 音声のキャッシュ
 
 - `skip` が `false` のスライドごとにキーを作り、`audio/<番号>.json` の `key` が同じで `audio/<番号>.wav` があれば、エンジンを呼ばずにそれを使う。
@@ -97,6 +141,7 @@
 - 音声の長さは、作った WAV のヘッダー（`fmt` のバイトレートと `data` の大きさ）から求める。
 - 書き込みは、`.wav` を一時ファイルに書いてから置き換え、そのあとで `.json` を書く。`.json` があれば、対になる `.wav` は書き終わっている。途中で失敗したときは、書きかけのファイルを `audio/` に残さず、作り直せなかったスライドの `.json` は前のまま（または無いまま）にする。次の `render` はそのスライドを作り直す。
 - キーはエンジンごとの並びなので、`voice.engine` を切り替えるとすべてのスライドを作り直す。Gemini では、モデル（設定の `geminiModel` の変更を含む）・声・指示・速さ・台本のどれかが変わったスライドを作り直す。
+- Gemini のキーには、話し方が空でないときだけ送る形の版が入る（「用語」の「キー」）。そのため、版のない並び（エンジン・モデル・声の名前・指示・速さ・台本）のキーで作ってある音声のうち、指示か速さ（`1.0` 以外）を使ったものは、キーが合わずに作り直す（指示や速さの句を台本の前に足して送っていたころの音声で、指示が読み上げられているため）。指示なしで速さが `1.0` の音声は、並びが同じなので作り直さない。
 - 合成が要るスライドが1つもない（すべてキャッシュにある）ときは、エンジンにつながない（VOICEVOX の話者の一覧も取りに行かず、Gemini の API キーも確かめない）。VOICEVOX が止まっていても、`GEMINI_API_KEY` がなく Gemini につながらなくても、台本と声の設定を変えていなければ `render` できる。
 
 ### 前提の確認
@@ -133,20 +178,25 @@
 - **TTS-018**: 2枚の `script.yaml` を `render` したとき、模したエンジンへの話者の一覧の要求は1回だけになる
 - **TTS-019**: 話者の一覧にない `voice.speaker` のとき、標準エラーに、模したエンジンの各話者が `<話者の名前>（<スタイルの名前>、…）` の形の1行で出る（例 `ずんだもん（ノーマル、あまあま）`）
 - **TTS-020**: 一度 `render` した作業フォルダで2枚目の台本を直し、模したエンジンが合成の要求に 500 を返すとき、`render` は終了コード 1 になり、`audio/` には `001`・`002` の `.wav` と `.json` 以外のファイルが残らず、`audio/002.json` の `key` は前のままになる。そのあと模したエンジンを直して `render` すると、合成の要求は2枚目の分の1回になる
-- **TTS-021**: `voice.engine: gemini`・`voice.speaker: Puck`・`voice.instruction: 明るく` の2枚の `script.yaml` を、ダミーの `GEMINI_API_KEY` と模した Gemini（`BANGER2MOVIE_GEMINI_API_URL` で指す）で `render` したとき、`audio/001.wav`・`audio/002.wav` と、`key` と `duration` を持つ `.json` ができ、模した Gemini に `POST /v1beta/models/gemini-3.8-flash-tts:generateContent` が2回届き、本文の `voiceName` が `Puck`、送る文に各スライドの台本と `明るく` が入る
-- **TTS-022**: 模した Gemini が `mimeType` `audio/L16;codec=pcm;rate=24000` で 1.5 秒分の PCM を返すとき、`audio/<番号>.wav` を ffprobe で見るとサンプリング周波数が 24000 Hz・1チャンネルで、`.json` の `duration` が `1.5` になり、`video.mp4` の長さが音声の長さと `pause` の合計と 0.2 秒以内で一致する
-- **TTS-023**: `voice.engine: gemini` で `voice.speed: 1.2` のとき、模した Gemini に届く送る文に `1.2` を含む速さの指定が入る。`voice.speed` が `1.0` のとき、または省いたときは、速さの指定が入らない
 - **TTS-024**: `voice.engine` を省いた `script.yaml` を、模した VOICEVOX と模した Gemini の両方を向けて `render` したとき、模した Gemini への要求が0回で、模した VOICEVOX に合成の要求が届く
 - **TTS-025**: `voice.engine: gemini` で `GEMINI_API_KEY` がないとき、または空白だけのとき、`--json` あり・なしのどちらでも、模した Gemini への要求が0回で、終了コード 1、`error.code` が `gemini-api-key-missing` になり、`error.message`（`--json` なしは標準エラー）が `Gemini の API キーがありません。環境変数 GEMINI_API_KEY に設定してから、もう一度実行してください` を含み、`audio/` に音声ができない
 - **TTS-026**: `voice.engine: gemini` でダミーの `GEMINI_API_KEY` を渡し、成功したとき、および模した Gemini が 401・429（再試行の上限まで）・500 を返したときのそれぞれで、キーの値が標準出力・標準エラー・`--json` の出力・作業フォルダ（`audio/*.json` を含む）と `XDG_CONFIG_HOME` の下のどのファイルにも現れない。模した Gemini が誤りの応答の `error.message` にキーの値を入れて返すときも同じ
 - **TTS-027**: `voice.engine: gemini` で `render` したとき、模した Gemini の記録で、キーが `x-goog-api-key` のヘッダーで届き、要求の path と query にキーが含まれない
 - **TTS-028**: `voice.engine: gemini` で一度 `render` した作業フォルダで、何も変えずにもう一度 `render` したとき、模した Gemini への要求が0回になる。`GEMINI_API_KEY` を外し、`BANGER2MOVIE_GEMINI_API_URL` をつながらない先にしても、終了コード 0 で動画ができる
 - **TTS-029**: `voice.engine: gemini` の2枚の作業フォルダを一度 `render` したあと、2枚目の台本だけを直すと模した Gemini への要求が1回、`voice.speaker`・`voice.instruction`・`voice.model`・`voice.speed`・設定の `geminiModel` をそれぞれ1つずつ変えると要求がそのたびに2回になる。`script.yaml` の `voice.engine` だけを `voicevox` から `gemini` に書き換えて `render` すると模した Gemini に2回、`gemini` から `voicevox` に戻して `render` すると模した VOICEVOX に合成の要求が2回届く
-- **TTS-030**: `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1` で、模した Gemini が1回目に 429、2回目に成功を返すとき、`--json` 付きの `render` が終了コード 0 になり、要求が2回で、標準エラーに `Gemini が混み合っています。2秒待って再試行します（1/3）` が1行出て、標準出力は JSON 1つだけになる
-- **TTS-031**: `voice.engine: gemini` で一度 `render` した作業フォルダで2枚目の台本を直し、模した Gemini が 429 を返し続けるとき（`BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1`）、要求がちょうど4回で止まり、終了コード 1、`error.code` が `tts-quota-exceeded` になり、`error.message` に `429` が入り、`audio/` に `001`・`002` の `.wav` と `.json` 以外のファイルが残らず、`audio/002.json` の `key` が前のままになる
-- **TTS-032**: `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1` で、模した Gemini が 429 と `Retry-After: 120` を返し続けるとき、標準エラーの再試行の行の秒数がどれも 60 以下で、合計も 60 以下になり、`error.code` が `tts-quota-exceeded` になる。模した Gemini が 429 と `RetryInfo` の `retryDelay: 5s` を返すときは、1回目の再試行の行が `5秒待って` を含む
 - **TTS-033**: `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1` で、模した Gemini が 500 を返し続けるとき要求が4回で `error.code` が `tts-failed`（`error.message` に `500`）になる。400 のとき要求が1回で `tts-failed`（`error.message` に `400`）、401 のときと `reason` が `API_KEY_INVALID` の 400 のとき要求が1回で `tts-failed`（`error.message` に `API キーが使えません`）、404 のとき要求が1回で `tts-failed`（`error.message` にモデルの名前）になる
-- **TTS-034**: 模した Gemini が、`inlineData` のない応答（`finishReason: SAFETY`）、base64 でない `data`、0 バイトの `data` を返すとき、それぞれ要求が1回で、終了コード 1、`error.code` が `tts-failed` になる。1つ目は `error.message` に `SAFETY` が入る
 - **TTS-035**: `voice.engine: gemini` で `BANGER2MOVIE_GEMINI_API_URL` がつながらない先のとき、終了コード 1、`error.code` が `tts-unavailable` になり、`error.message` に接続先が入り、キーの値が入らない
 - **TTS-036**: `voice.engine: gemini` で `voice.speaker: ずんだもん` のとき、模した Gemini への要求が0回で、終了コード 1、`error.code` が `speaker-not-found` になり、標準エラーに `Kore` と `Puck` がそれぞれ1行で出る
-- **TTS-037**: `voice.engine: gemini` で `voice.model` を省き、設定がないとき、模した Gemini に届く path のモデルが `gemini-3.8-flash-tts` になる。`config set geminiModel m-config` のあとは `m-config`、さらに `voice.model: m-script` を書くと `m-script` になる
+- **TTS-038**: `voice.engine: gemini`・`voice.speaker: Puck`・`voice.instruction: 明るく` の2枚の `script.yaml` を、ダミーの `GEMINI_API_KEY` と模した Gemini（`BANGER2MOVIE_GEMINI_API_URL` で指す）で `render` したとき、`audio/001.wav`・`audio/002.wav` と、`key` と `duration` を持つ `.json` ができ、模した Gemini に `POST /v1beta/interactions` が2回届き、本文の `generation_config.speech_config[0].voice` が `Puck`、`response_format.type` が `audio` になる
+- **TTS-039**: TTS-038 と同じ `render` で、模した Gemini に届く本文の `input[0].content[0].text` が各スライドの台本とちょうど等しく、`input[0].content[0].annotations[0]` が `{"type": "speech_metadata", "style": "明るく"}` になる。`voice.instruction` を省いたとき・空文字のとき・空白だけのとき（どれも `voice.speed` は `1.0`）は、本文に `annotations` がない。どのときも本文に `contents`・`systemInstruction`・`generationConfig` がない
+- **TTS-040**: `voice.engine: gemini` で `voice.speed: 1.2`・指示なしのとき、模した Gemini に届く本文の `style` が `Speak at about 1.2x the normal speed` になる。`voice.instruction: 明るく` もあるときは `明るく. Speak at about 1.2x the normal speed` になる。どちらも `text` は台本とちょうど等しい。`voice.speed` が `1.0` のとき、または省いたときは、`style` に `Speak at about` が入らない
+- **TTS-041**: `voice.engine: gemini` で `voice.model` を省き、設定がないとき、模した Gemini に届く本文の `model` が `gemini-3.8-flash-tts` になる。`config set geminiModel m-config` のあとは `m-config`、さらに `voice.model: m-script` を書くと `m-script` になる。どのときも path は `/v1beta/interactions` で、モデルの名前を含まない
+- **TTS-042**: `voice.engine: gemini` の作業フォルダの `audio/` に、版のない並び `["gemini", <モデル>, <声の名前>, <指示>, <速さ>, <台本>]` の JSON の文字列の SHA-256 を `key` に持つ `.json` と `.wav` を、すべてのスライドの分だけ置いて `render` する。指示なし・速さ `1.0` の `script.yaml` のときは、模した Gemini への要求が0回になる。`voice.instruction` がある `script.yaml` のとき（その指示で計算したキーを置く）は、要求がスライドの枚数分届き、`audio/*.json` の `key` が版 `speech-metadata-v1` を台本の直前に入れた並びの SHA-256 になる。`voice.speed: 1.2`・指示なしの `script.yaml` のときも、要求がスライドの枚数分届く
+- **TTS-043**: 模した Gemini が、`model_output` の音声の content がなく最上位に `status: "failed"` を持つ応答、`status` も音声の content もない応答、base64 でない `data`、0 バイトの `data` を返すとき、それぞれ `--json` 付きの `render` で要求が1回、終了コード 1、`error.code` が `tts-failed` になり、`error.message` が `Gemini から音声が返りませんでした（スライド 1、finishReason: ` で始まる。1つ目は `error.message` に `failed`、2つ目は `なし` が入る
+- **TTS-044**: 模した Gemini が音声の content の `data` に 1.5 秒分のヘッダーなしの PCM（24000 Hz・16 bit・1チャンネル。`mime_type` なし）を返すとき、`audio/<番号>.wav` を ffprobe で見るとサンプリング周波数が 24000 Hz・1チャンネルで、`.json` の `duration` が `1.5` になり、`video.mp4` の長さが音声の長さと `pause` の合計と 0.2 秒以内で一致する。RIFF の WAV（1.5 秒）を返すときは、`audio/<番号>.wav` のバイト列が返した WAV と同じで、`duration` が `1.5` になる。音声の content が2つある応答のときは、最後のものが `audio/<番号>.wav` になる
+- **TTS-045**: `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1` で、模した Gemini が1回目に 429 と `RetryInfo` の `retryDelay: 5s`、2回目に成功を返すとき、`--json` 付きの `render` が終了コード 0 になり、要求が2回で、標準エラーに `Gemini の 1 分あたりの要求数の上限に達しました。6秒待って続けます（1/3）` が1行出て、標準出力は JSON 1つだけになる
+- **TTS-046**: `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1` で、模した Gemini が1回目に `retryDelay` も `Retry-After` もない 429、2回目に成功を返すとき、標準エラーの行が `61秒待って続けます（1/3）` を含み、終了コード 0 になる。1回目の 429 に `Retry-After: 10` と `retryDelay: 30s` の両方があるときは、行が `11秒待って` を含み、終了コード 0 になる
+- **TTS-047**: `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1` で、模した Gemini が 429 と `retryDelay: 300s` を返すとき、また 429 と `Retry-After: 300` を返すとき、`--json` 付きの `render` は要求が1回で止まり、終了コード 1、`error.code` が `tts-quota-exceeded` になり、標準エラーに `待って続けます` の行が出ない。1回目が 429 と `retryDelay: 64s`、2回目が成功のときは、`65秒待って` を含む行が出て終了コード 0 になる。429 と `retryDelay: 65s` のときは、要求が1回で止まり、`待って続けます` の行が出ず、`error.code` が `tts-quota-exceeded` になる
+- **TTS-048**: `voice.engine: gemini` で一度 `render` した作業フォルダで2枚目の台本を直し、模した Gemini が `retryDelay: 1s` つきの 429 を返し続けるとき（`BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1`）、要求がちょうど4回で止まり、標準エラーの `待って続けます` の行が `（1/3）`・`（2/3）`・`（3/3）` の3行で、終了コード 1、`error.code` が `tts-quota-exceeded` になり、`error.message` に `429` が入り、`audio/` に `001`・`002` の `.wav` と `.json` 以外のファイルが残らず、`audio/002.json` の `key` が前のままになる
+- **TTS-049**: `BANGER2MOVIE_GEMINI_RETRY_WAIT_MS=1` で、模した Gemini が 503 と `Retry-After: 120` を返し続けるとき、標準エラーの `Gemini が混み合っています。` の行の秒数がどれも 60 以下で、合計も 60 以下になり、`error.code` が `tts-failed` になる。模した Gemini が1回目に 429（`retryDelay: 1s`）、2〜4回目に 500 を返すときは、要求が4回で、標準エラーの待ちの行は1行目が `上限に達しました。2秒待って続けます（1/3）` を含み、2・3行目が `混み合っています。` を含んでそれぞれ `（2/3）`・`（3/3）` で終わり、`error.code` が `tts-failed` で `error.message` に `500` が入る
+- **TTS-050**: リポジトリの `README.md` に、`voice.instruction`、`not read aloud`、例 `落ち着いた、聞き取りやすい声で`、`re-synthesized`、`rate limit`、`wait` の文字列がある（指示が読み上げられないこと、指示か速さを使って作った音声が次の `render` で作り直されること、1 分あたりの要求数の上限では待って続けることの説明として）
