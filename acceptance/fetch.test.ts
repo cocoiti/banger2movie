@@ -6,6 +6,7 @@ import { readPng } from "./helpers/png.js";
 import { LOCAL_COLORS, writeLocalDeck } from "./helpers/local-deck.js";
 import { chromePathForTests, deckHtml, MockBanger } from "./helpers/banger.js";
 import { parseSingleJson, Sandbox, type CliResult } from "./helpers/cli.js";
+import { deadUrl } from "./helpers/voicevox.js";
 
 const BROWSER_TIMEOUT = 60_000;
 
@@ -778,5 +779,46 @@ describe("読み上げの指定", () => {
       });
     },
     BROWSER_TIMEOUT * 2,
+  );
+
+  test(
+    "FETCH-043: --engine irodori の下書きは irodori の既定を持ち validate を通り、--speaker を付けると usage-error で何も作らない",
+    async () => {
+      const dead = { IRODORI_URL: await deadUrl() };
+      await eachSource(["--engine", "irodori"], async (kind, result) => {
+        expect(result.code, `${kind}: ${result.stderr}`).toBe(0);
+        const voice = (await voiceOf()) as unknown as Record<string, unknown>;
+        expect(voice, kind).toEqual({ engine: "irodori", speed: 1, voiceCaption: "落ち着いた、聞き取りやすい女性の声", styleCaption: "穏やかに、はっきりと話す" });
+        const validated = await sandbox.run(["validate", work, "--json"], { env: dead });
+        expect((parseSingleJson(validated.stdout) as { errors: unknown[] }).errors, kind).toEqual([]);
+      });
+      const deck = await writeLocalDeck(join(sandbox.root, "decks", "my-deck"));
+      for (const [kind, target, more] of [
+        ["URL", "https://banger.page/alice/talk/v/2", []],
+        ["手元", deck, ["--user", "alice"]],
+      ] as const) {
+        await rm(work, { recursive: true, force: true });
+        banger.reset();
+        const result = await fetchJson(target, [...more, "--engine", "irodori", "--speaker", "X"], dead);
+        expect(result.code, kind).toBe(2);
+        expect(result.json.error.code, kind).toBe("usage-error");
+        expect(result.json.error.message, kind).toBe("irodori では --speaker を指定できません");
+        expect(banger.count(), kind).toBe(0);
+        expect(await exists(join(work, "script.yaml")), kind).toBe(false);
+
+        // すでに script.yaml がある作業フォルダでも usage-error で、script.yaml は変わらない。
+        await mkdir(work, { recursive: true });
+        await writeFile(join(work, "script.yaml"), "keep: me\n");
+        const again = await fetchJson(target, [...more, "--engine", "irodori", "--speaker", "X"], dead);
+        expect(again.code, kind).toBe(2);
+        expect(again.json.error.code, kind).toBe("usage-error");
+        expect(await readFile(join(work, "script.yaml"), "utf8"), kind).toBe("keep: me\n");
+
+        const nope = await fetchJson(target, [...more, "--engine", "nope"], dead);
+        expect(nope.code, kind).toBe(2);
+        expect(nope.json.error.message, kind).toContain("使えるエンジン: voicevox, gemini, irodori");
+      }
+    },
+    BROWSER_TIMEOUT * 4,
   );
 });

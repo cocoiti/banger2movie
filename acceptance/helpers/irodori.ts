@@ -1,0 +1,109 @@
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { makeWav } from "./voicevox.js";
+
+/**
+ * 模した Irodori-TTS のサーバ（OpenAI 互換の `/health` と `/v1/audio/speech`。docs/spec/operations.md の「外のサービスの差し替え」）。
+ * 受けた要求を記録し、`reply`・`health` が返す応答を返す。本物のサーバにはつながず、モデルも落とさない。
+ */
+
+export interface IrodoriRecorded {
+  method: string;
+  path: string;
+  query: URLSearchParams;
+  headers: Record<string, string | string[] | undefined>;
+  body: string;
+}
+
+export interface IrodoriReply {
+  status?: number;
+  headers?: Record<string, string>;
+  /** JSON の本文（誤りの応答など）。 */
+  json?: unknown;
+  /** そのまま返す本文（WAV のバイト列など）。 */
+  body?: Buffer | string;
+}
+
+export interface FakeIrodori {
+  url: string;
+  requests: IrodoriRecorded[];
+  /** n 回目（0 から数えた合成の要求の番号）の `POST /v1/audio/speech` への応答を決める。 */
+  reply: (request: IrodoriRecorded, index: number) => IrodoriReply;
+  /** `GET /health` への応答を決める。 */
+  health: (request: IrodoriRecorded) => IrodoriReply;
+  /** `path` への要求の数。 */
+  count(path: string): number;
+  /** 合成の要求（`POST /v1/audio/speech`）。 */
+  speech(): IrodoriRecorded[];
+  close(): Promise<void>;
+}
+
+export const HEALTH_PATH = "/health";
+export const SPEECH_PATH = "/v1/audio/speech";
+
+/** `seconds` 秒の無音の WAV（24000 Hz・モノラル・16 bit）を返す成功の応答。 */
+export function wavReply(seconds = 1): IrodoriReply {
+  return { headers: { "content-type": "audio/wav" }, body: makeWav(seconds) };
+}
+
+/** 状態コードを順に返す応答。`statuses` を使い切ったあとは成功（1秒の WAV）を返す。 */
+export function statusesThenWav(statuses: readonly number[]): FakeIrodori["reply"] {
+  return (_request, index) => {
+    const status = statuses[index];
+    return status === undefined ? wavReply() : { status, json: { detail: `status ${status}` } };
+  };
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+/** 模した Irodori を立てる。応答を省けば、合成には1秒の WAV を、`/health` には 200 を返す。 */
+export async function startIrodori(reply?: FakeIrodori["reply"]): Promise<FakeIrodori> {
+  const requests: IrodoriRecorded[] = [];
+  const fake: FakeIrodori = {
+    url: "",
+    requests,
+    reply: reply ?? (() => wavReply()),
+    health: () => ({ json: { status: "ok" } }),
+    count: (path) => requests.filter((request) => request.path === path).length,
+    speech: () => requests.filter((request) => request.method === "POST" && request.path === SPEECH_PATH),
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+  const server: Server = createServer((req, res) => {
+    void (async () => {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      const record: IrodoriRecorded = { method: req.method ?? "", path: url.pathname, query: url.searchParams, headers: req.headers, body: await readBody(req) };
+      const index = fake.speech().length;
+      requests.push(record);
+      let answer: IrodoriReply;
+      if (record.method === "GET" && record.path === HEALTH_PATH) answer = fake.health(record);
+      else if (record.method === "POST" && record.path === SPEECH_PATH) answer = fake.reply(record, index);
+      else answer = { status: 404, json: { detail: "Not Found" } };
+      res.statusCode = answer.status ?? 200;
+      res.setHeader("content-type", answer.body === undefined ? "application/json" : "application/octet-stream");
+      for (const [name, value] of Object.entries(answer.headers ?? {})) res.setHeader(name, value);
+      res.end(answer.body ?? JSON.stringify(answer.json ?? {}));
+    })();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  fake.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return fake;
+}
+
+/** 合成の要求の本文（OpenAI 互換の形に `irodori` を足したもの）。 */
+export interface SentSpeech {
+  model?: unknown;
+  input?: unknown;
+  voice?: unknown;
+  response_format?: unknown;
+  speed?: unknown;
+  irodori?: { voice_caption?: unknown; style_caption?: unknown; [key: string]: unknown };
+  [key: string]: unknown;
+}
+
+export function sentSpeech(request: IrodoriRecorded): SentSpeech {
+  return JSON.parse(request.body) as SentSpeech;
+}

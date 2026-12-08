@@ -86,10 +86,11 @@ banger.page の規約では、資料の著作権は作った人に残り、第�
 
 ### 読み上げの指定
 
-`--engine <voicevox|gemini>` と `--speaker <名前>` で、下書きの `script.yaml` の `voice` を決める（書く値は [script.md](script.md) の「fetch が作る下書き」）。資料の URL と手元の資料のどちらでも同じに働く。
+`--engine <voicevox|gemini|irodori>` と `--speaker <名前>` で、下書きの `script.yaml` の `voice` を決める（書く値は [script.md](script.md) の「fetch が作る下書き」）。資料の URL と手元の資料のどちらでも同じに働く。
 
-- `--engine` に `voicevox`・`gemini` 以外の値、または `--speaker` に空文字を渡したときは、使い方の誤りとして、取得を始めずに（ブラウザを探す・開く前、HTTP で読む前に）終了コード 2、`error.code` が `usage-error` で終わり、`script.yaml` を作らない。`--engine` の誤りの `error.message` は `使えるエンジン: voicevox, gemini` を含む。
-- `fetch` は、`--speaker` の名前が使えるかを確かめない（VOICEVOX にも Gemini にもつながず、`GEMINI_API_KEY` も読まない）。確かめるのは `render` のとき（[tts.md](tts.md)）。
+- `--engine` に `voicevox`・`gemini`・`irodori` 以外の値、または `--speaker` に空文字を渡したときは、使い方の誤りとして、取得を始めずに（ブラウザを探す・開く前、HTTP で読む前に）終了コード 2、`error.code` が `usage-error` で終わり、`script.yaml` を作らない。`--engine` の誤りの `error.message` は `使えるエンジン: voicevox, gemini, irodori` を含む。
+- `--engine irodori` に `--speaker <名前>` を付けたときも、使い方の誤りとして、取得を始めずに（作業フォルダに `script.yaml` があるかの確認、ブラウザを探す・開くこと、HTTP で読むことより前に）終了コード 2、`error.code` が `usage-error`、`error.message` が `irodori では --speaker を指定できません` で終わり、`script.yaml` を作らない（Irodori-TTS には話者の名前がないため）。
+- `fetch` は、`--speaker` の名前が使えるかを確かめない（VOICEVOX にも Gemini にも Irodori-TTS のサーバにもつながず、`GEMINI_API_KEY` も `IRODORI_URL` も読まない）。確かめるのは `render` のとき（[tts.md](tts.md)）。
 - 省いたときは `voicevox` の既定の値で書く。
 
 ### 手元の資料
@@ -186,3 +187,4 @@ banger.page の規約では、資料の著作権は作った人に残り、第�
 - **FETCH-040**: FETCH-010 の場面で `--json` を付けて `--yes` がないとき、模したサーバーに資料本体の要求がなく、作業フォルダに `source/`・`slides/`・`script.yaml` を作らない
 - **FETCH-041**: 資料の URL と手元の資料のフォルダのそれぞれに `--engine nope` を付けて `fetch` したとき、模した banger.page のサーバーへの要求が0回で、終了コード 2、`error.code`（`--json` 付き）が `usage-error` になり、作業フォルダに `script.yaml` を作らない
 - **FETCH-042**: 資料の URL と手元の資料のフォルダのそれぞれを `--engine gemini --speaker ずんだもん` 付きで、`GEMINI_API_KEY` なしで `fetch` したとき、終了コード 0 で `script.yaml` ができ、`voice.engine` が `gemini`、`voice.speaker` が `ずんだもん` になる
+- **FETCH-043**: 資料の URL と手元の資料のフォルダのそれぞれを、`IRODORI_URL` をつながらない先にして `fetch --engine irodori` で取得したとき、終了コード 0 で、`script.yaml` の `voice` が `engine: irodori`・`speed: 1.0`・`voiceCaption: 落ち着いた、聞き取りやすい女性の声`・`styleCaption: 穏やかに、はっきりと話す` を持ち、`speaker`・`style`・`instruction`・`model` を持たず、その `script.yaml` を `validate` すると誤りがない。それぞれに `--engine irodori --speaker X` を付けたときは、模した banger.page のサーバーへの要求が0回で、終了コード 2、`error.code`（`--json` 付き）が `usage-error`、`error.message` が `irodori では --speaker を指定できません` になり、作業フォルダに `script.yaml` を作らない。すでに `script.yaml` がある作業フォルダでも、`error.code` は `usage-error` になり、その `script.yaml` は変わらない。`--engine nope` を付けたときは、`error.message` が `使えるエンジン: voicevox, gemini, irodori` を含む

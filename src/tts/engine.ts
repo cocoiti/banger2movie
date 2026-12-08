@@ -1,6 +1,7 @@
 import { CliError, ExitCode } from "../errors.js";
-import type { Voice } from "../script.js";
+import type { GeminiVoice, Voice, VoicevoxVoice } from "../script.js";
 import { GEMINI_CREDIT, geminiKeyParts, openGeminiEngine } from "./gemini.js";
+import { IRODORI_CREDIT, irodoriKeyParts, openIrodoriEngine } from "./irodori.js";
 import { createVoicevoxEngine, resolveVoicevoxUrl, voicevoxCredit } from "./voicevox.js";
 
 /**
@@ -18,7 +19,7 @@ export interface Speech {
   duration: number;
 }
 
-/** 話者とそのスタイルの名前（Gemini では声の名前で、スタイルは空）。 */
+/** 話者とそのスタイルの名前（Gemini では声の名前で、スタイルは空）。Irodori-TTS には一覧がない。 */
 export interface Speaker {
   name: string;
   styles: string[];
@@ -44,7 +45,7 @@ export class SpeakerNotFoundError extends CliError {
   /** 一覧の前に出す見出し。 */
   readonly heading: string;
 
-  constructor(voice: Voice, speakers: Speaker[]) {
+  constructor(voice: VoicevoxVoice | GeminiVoice, speakers: Speaker[]) {
     const message =
       voice.engine === "voicevox"
         ? `話者が見つかりません: ${voice.speaker}（${voice.style}）`
@@ -66,19 +67,33 @@ export function formatSpeakers(speakers: readonly Speaker[]): string[] {
  * エンジンにはつながず、API キーも読まない。
  */
 export async function voiceKeyParts(voice: Voice, env: NodeJS.ProcessEnv): Promise<unknown[]> {
-  if (voice.engine === "gemini") return geminiKeyParts(voice, env);
-  // voicevox のキーの並びは変えない（作ってある音声を作り直さないため）。
-  return [voice.engine, voice.speaker, voice.style, voice.speed];
+  switch (voice.engine) {
+    case "gemini":
+      return geminiKeyParts(voice, env);
+    case "irodori":
+      return irodoriKeyParts(voice);
+    case "voicevox":
+      // voicevox のキーの並びは変えない（作ってある音声を作り直さないため）。
+      return [voice.engine, voice.speaker, voice.style, voice.speed];
+  }
 }
 
 /** 説明欄に入れるクレジットの文言。エンジンを開かずに決まる。 */
 export function engineCredit(voice: Voice): string {
-  return voice.engine === "gemini" ? GEMINI_CREDIT : voicevoxCredit(voice);
+  switch (voice.engine) {
+    case "gemini":
+      return GEMINI_CREDIT;
+    case "irodori":
+      return IRODORI_CREDIT;
+    case "voicevox":
+      return voicevoxCredit(voice);
+  }
 }
 
 /**
  * `voice.engine` のエンジンを開く。VOICEVOX は開くだけではつながない。
  * Gemini は開くときに API キーと声の名前を確かめる（どちらも API に要求する前）。
+ * Irodori-TTS は開くときに、サーバにつながるかを `GET /health` で1回だけ確かめる。
  */
 export async function openEngine(voice: Voice, context: EngineContext): Promise<TtsEngine> {
   switch (voice.engine) {
@@ -86,6 +101,8 @@ export async function openEngine(voice: Voice, context: EngineContext): Promise<
       return createVoicevoxEngine({ url: await resolveVoicevoxUrl(context.env) });
     case "gemini":
       return openGeminiEngine(voice, context);
+    case "irodori":
+      return openIrodoriEngine(voice, context);
     default:
       throw new CliError("internal-error", `知らないエンジン: ${(voice as { engine: string }).engine}`, ExitCode.failure);
   }

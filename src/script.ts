@@ -64,8 +64,20 @@ export interface GeminiVoice {
   model: string | undefined;
 }
 
+/** Irodori-TTS の声の設定（既定値を埋めたもの）。話者の名前はなく、声は説明の文で決める。 */
+export interface IrodoriVoice {
+  engine: "irodori";
+  speed: number;
+  /** `voice.model`。省いたときは undefined（既定で埋めるのは docs/spec/tts.md の「Irodori-TTS」の「モデル」）。 */
+  model: string | undefined;
+  /** 声の説明。書かれたままの文字列（省いたときは既定の文）。 */
+  voiceCaption: string;
+  /** 話し方。書かれたままの文字列（省いたときは既定の文）。空文字なら話し方なし（空白だけのものも空文字にそろえる）。 */
+  styleCaption: string;
+}
+
 /** 声の設定。`engine` で形が決まる。 */
-export type Voice = VoicevoxVoice | GeminiVoice;
+export type Voice = VoicevoxVoice | GeminiVoice | IrodoriVoice;
 
 export interface ScriptValidation {
   /** 誤りの一覧。空なら誤りはない。 */
@@ -77,21 +89,22 @@ export interface ScriptValidation {
 }
 
 /** 使える読み上げのエンジン（docs/spec/tts.md の「用語」）。 */
-export const TTS_ENGINES = ["voicevox", "gemini"] as const;
+export const TTS_ENGINES = ["voicevox", "gemini", "irodori"] as const;
 export type TtsEngineName = (typeof TTS_ENGINES)[number];
 
 export function isTtsEngineName(name: string): name is TtsEngineName {
   return (TTS_ENGINES as readonly string[]).includes(name);
 }
 
-/** `voice.instruction` の長さの上限（コードポイントで数える）。 */
-export const INSTRUCTION_MAX_LENGTH = 500;
+/** `voice.instruction`・`voice.voiceCaption`・`voice.styleCaption` の長さの上限（コードポイントで数える）。 */
+export const VOICE_TEXT_MAX_LENGTH = 500;
 
 export const DEFAULTS = {
   lang: "ja",
   video: { width: 1920, height: 1080, fps: 30 },
   voice: { engine: "voicevox", speaker: "ずんだもん", style: "ノーマル", speed: 1.0 },
   geminiVoice: { engine: "gemini", speaker: "Kore", speed: 1.0 },
+  irodoriVoice: { engine: "irodori", speed: 1.0, voiceCaption: "落ち着いた、聞き取りやすい女性の声", styleCaption: "穏やかに、はっきりと話す" },
   pause: 0.5,
   skip: false,
   local: false,
@@ -100,12 +113,16 @@ export const DEFAULTS = {
 const ROOT_KEYS = ["version", "source", "video", "voice", "slides"];
 const SOURCE_KEYS = ["url", "user", "slug", "version", "title", "author", "lang", "local"];
 const VIDEO_KEYS = ["width", "height", "fps"];
-const VOICE_KEYS = ["engine", "speaker", "style", "speed", "instruction", "model"];
-/** エンジンごとに書ける項目（docs/spec/script.md の「項目の決まり」）。ほかのエンジンの項目は誤り。 */
-const ENGINE_ONLY_KEYS: Record<TtsEngineName, readonly string[]> = {
-  voicevox: ["style"],
-  gemini: ["instruction", "model"],
-};
+/** 項目ごとの、書けるエンジン（docs/spec/script.md の「項目の決まり」の表）。`engine`・`speed` はどのエンジンでも書ける。 */
+const VOICE_KEY_ENGINES = {
+  speaker: ["voicevox", "gemini"],
+  style: ["voicevox"],
+  instruction: ["gemini"],
+  model: ["gemini", "irodori"],
+  voiceCaption: ["irodori"],
+  styleCaption: ["irodori"],
+} as const satisfies Record<string, readonly TtsEngineName[]>;
+const VOICE_KEYS = ["engine", "speed", ...Object.keys(VOICE_KEY_ENGINES)];
 const SLIDE_KEYS = ["image", "text", "notes", "narration", "pause", "skip"];
 
 const ROOT = "$";
@@ -352,45 +369,54 @@ function checkVoice(voice: Record<string, unknown> | undefined, c: Checker): Scr
   } else if (Object.hasOwn(v, "engine")) {
     engineKnown = false;
   }
-  // エンジンが分からないときは、どの項目が合わないかも分からないので確かめない。
-  const allowed = (key: string): boolean => {
-    const owner = TTS_ENGINES.find((name) => ENGINE_ONLY_KEYS[name].includes(key));
-    if (owner === undefined || owner === engine || !engineKnown || !Object.hasOwn(v, key)) return true;
-    c.add(`voice.${key}`, `${engine} では指定できません`);
+  // エンジンに合わない項目は誤りにして、中身は確かめない。エンジンが分からないときは、どの項目が合わないかも分からないので中身だけ確かめる。
+  const allowed = (key: keyof typeof VOICE_KEY_ENGINES): boolean => {
+    if (!engineKnown || (VOICE_KEY_ENGINES[key] as readonly TtsEngineName[]).includes(engine)) return true;
+    if (Object.hasOwn(v, key)) c.add(`voice.${key}`, `${engine} では指定できません`);
     return false;
   };
   const speed =
     c.number(v, "speed", path, { label: "0.5 以上 2.0 以下の数", test: (n) => n >= 0.5 && n <= 2 }) ?? DEFAULTS.voice.speed;
-  if (engine === "gemini") {
-    allowed("style");
-    return {
-      engine,
-      speaker: c.string(v, "speaker", path, { nonEmpty: true }) ?? DEFAULTS.geminiVoice.speaker,
-      speed,
-      instruction: checkInstruction(v, c),
-      model: c.string(v, "model", path, { nonEmpty: true }),
-    };
+  const speaker = allowed("speaker") ? c.string(v, "speaker", path, { nonEmpty: true }) : undefined;
+  const style = allowed("style") ? c.string(v, "style", path, { nonEmpty: true }) : undefined;
+  const instruction = allowed("instruction") ? (checkVoiceText(v, "instruction", c) ?? "") : "";
+  const model = allowed("model") ? c.string(v, "model", path, { nonEmpty: true }) : undefined;
+  const voiceCaption = allowed("voiceCaption") ? checkVoiceText(v, "voiceCaption", c) : undefined;
+  const styleCaption = allowed("styleCaption") ? checkVoiceText(v, "styleCaption", c) : undefined;
+  switch (engine) {
+    case "gemini":
+      return { engine, speaker: speaker ?? DEFAULTS.geminiVoice.speaker, speed, instruction, model };
+    case "irodori":
+      return {
+        engine,
+        speed,
+        model,
+        voiceCaption: voiceCaption ?? DEFAULTS.irodoriVoice.voiceCaption,
+        styleCaption: styleCaption ?? DEFAULTS.irodoriVoice.styleCaption,
+      };
+    case "voicevox":
+      return { engine, speaker: speaker ?? DEFAULTS.voice.speaker, style: style ?? DEFAULTS.voice.style, speed };
   }
-  if (allowed("instruction")) checkInstruction(v, c);
-  if (allowed("model")) c.string(v, "model", path, { nonEmpty: true });
-  return {
-    engine,
-    speaker: c.string(v, "speaker", path, { nonEmpty: true }) ?? DEFAULTS.voice.speaker,
-    style: (allowed("style") ? c.string(v, "style", path, { nonEmpty: true }) : undefined) ?? DEFAULTS.voice.style,
-    speed,
-  };
 }
 
-/** `voice.instruction` を読む。空文字・空白だけは指示なし（空文字）にそろえる。 */
-function checkInstruction(voice: Record<string, unknown>, c: Checker): string {
-  const instruction = c.string(voice, "instruction", "voice");
-  if (instruction === undefined || instruction.trim() === "") return "";
-  const length = [...instruction].length;
-  if (length > INSTRUCTION_MAX_LENGTH) {
-    c.add("voice.instruction", `${INSTRUCTION_MAX_LENGTH} 文字以下にしてください（${length}）`);
-    return "";
+/**
+ * 長さに上限のある文の項目（`voice.instruction`・`voice.voiceCaption`・`voice.styleCaption`）を読む。書かれたままの文字列を返す。
+ * 省いたときと誤りのときは undefined。空文字・空白だけは、声の説明では誤り（声が定まらない）、ほかは空文字にそろえる（指示なし・話し方なし）。
+ */
+function checkVoiceText(voice: Record<string, unknown>, key: "instruction" | "voiceCaption" | "styleCaption", c: Checker): string | undefined {
+  const text = c.string(voice, key, "voice");
+  if (text === undefined) return undefined;
+  if (text.trim() === "") {
+    if (key !== "voiceCaption") return "";
+    c.add(`voice.${key}`, "声の説明は空にできません（省くと既定の声の説明を使います）");
+    return undefined;
   }
-  return instruction;
+  const length = [...text].length;
+  if (length > VOICE_TEXT_MAX_LENGTH) {
+    c.add(`voice.${key}`, `${VOICE_TEXT_MAX_LENGTH} 文字以下にしてください（${length}）`);
+    return undefined;
+  }
+  return text;
 }
 
 async function checkSlides(data: Record<string, unknown>, workDir: string, c: Checker): Promise<Slide[]> {

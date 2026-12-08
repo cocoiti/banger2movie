@@ -122,9 +122,47 @@ slides:
     }
   });
 
+  test("irodori では話者とスタイルを持たず、声の説明・話し方・モデルを読み、既定の文を埋める", async () => {
+    const minimal = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n`), dir);
+    expect(minimal.errors).toEqual([]);
+    expect(minimal.script?.voice).toEqual({
+      engine: "irodori",
+      speed: 1,
+      model: undefined,
+      voiceCaption: "落ち着いた、聞き取りやすい女性の声",
+      styleCaption: "穏やかに、はっきりと話す",
+    });
+    const full = `voice:\n  engine: irodori\n  speed: 1.2\n  model: m-script\n  voiceCaption: " 低めの男性の声 "\n  styleCaption: 明るく\n`;
+    const result = await validateScript(script(ONE_SLIDE, `version: 1\n${SOURCE}${full}`), dir);
+    expect(result.errors).toEqual([]);
+    expect(result.script?.voice).toEqual({ engine: "irodori", speed: 1.2, model: "m-script", voiceCaption: " 低めの男性の声 ", styleCaption: "明るく" });
+  });
+
+  test("irodori の話し方は空文字・空白だけなら話し方なしにそろえ、500 文字（コードポイント）までは認める", async () => {
+    for (const [caption, expected] of [
+      ['""', ""],
+      ['"  "', ""],
+      ["𩸽".repeat(500), "𩸽".repeat(500)],
+    ] as const) {
+      const text = script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n  styleCaption: ${caption}\n  voiceCaption: ${"𩸽".repeat(500)}\n`);
+      const result = await validateScript(text, dir);
+      expect(result.errors).toEqual([]);
+      expect(result.script?.voice).toMatchObject({ styleCaption: expected, voiceCaption: "𩸽".repeat(500) });
+    }
+  });
+
+  test("エンジンに合わない項目は、中身が正しくなくても「指定できません」だけを返す", async () => {
+    const text = script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: irodori\n  speaker: ""\n  style: 1\n  instruction: ${"あ".repeat(501)}\n`);
+    expect((await validateScript(text, dir)).errors).toEqual([
+      { path: "voice.speaker", message: "irodori では指定できません" },
+      { path: "voice.style", message: "irodori では指定できません" },
+      { path: "voice.instruction", message: "irodori では指定できません" },
+    ]);
+  });
+
   test("エンジンの名前が使えないときは、エンジンに合わない項目の誤りを重ねない", async () => {
     const text = script(ONE_SLIDE, `version: 1\n${SOURCE}voice:\n  engine: nope\n  style: ノーマル\n  model: m\n`);
-    expect((await validateScript(text, dir)).errors).toEqual([{ path: "voice.engine", message: "使えるエンジン: voicevox, gemini" }]);
+    expect((await validateScript(text, dir)).errors).toEqual([{ path: "voice.engine", message: "使えるエンジン: voicevox, gemini, irodori" }]);
   });
 
   test("複数の誤りをそれぞれの場所で一度に返す", async () => {
@@ -235,13 +273,27 @@ slides:
     ["video:\n  fps: \"30\"\n", "video.fps", '整数にしてください（"30"）'],
     ["voice:\n  speed: 0.4\n", "voice.speed", "0.5 以上 2.0 以下の数にしてください（0.4）"],
     ["voice:\n  speed: .nan\n", "voice.speed", "0.5 以上 2.0 以下の数にしてください（NaN）"],
-    ["voice:\n  engine: say\n", "voice.engine", "使えるエンジン: voicevox, gemini"],
+    ["voice:\n  engine: say\n", "voice.engine", "使えるエンジン: voicevox, gemini, irodori"],
     ["voice:\n  engine: gemini\n  style: ノーマル\n", "voice.style", "gemini では指定できません"],
     ["voice:\n  instruction: 明るく\n", "voice.instruction", "voicevox では指定できません"],
     ["voice:\n  engine: voicevox\n  model: m\n", "voice.model", "voicevox では指定できません"],
     ["voice:\n  engine: gemini\n  model: \"\"\n", "voice.model", '空でない文字列にしてください（""）'],
     ["voice:\n  engine: gemini\n  instruction: 1\n", "voice.instruction", "文字列にしてください（1）"],
     [`voice:\n  engine: gemini\n  instruction: ${"あ".repeat(501)}\n`, "voice.instruction", "500 文字以下にしてください（501）"],
+    ["voice:\n  engine: irodori\n  speaker: ずんだもん\n", "voice.speaker", "irodori では指定できません"],
+    ["voice:\n  engine: irodori\n  style: ノーマル\n", "voice.style", "irodori では指定できません"],
+    ["voice:\n  engine: irodori\n  instruction: 明るく\n", "voice.instruction", "irodori では指定できません"],
+    ["voice:\n  engine: irodori\n  model: \"\"\n", "voice.model", '空でない文字列にしてください（""）'],
+    ["voice:\n  voiceCaption: 低め\n", "voice.voiceCaption", "voicevox では指定できません"],
+    ["voice:\n  engine: voicevox\n  styleCaption: 明るく\n", "voice.styleCaption", "voicevox では指定できません"],
+    ["voice:\n  engine: gemini\n  voiceCaption: 低め\n", "voice.voiceCaption", "gemini では指定できません"],
+    ["voice:\n  engine: gemini\n  styleCaption: 明るく\n", "voice.styleCaption", "gemini では指定できません"],
+    [`voice:\n  engine: irodori\n  voiceCaption: ${"あ".repeat(501)}\n`, "voice.voiceCaption", "500 文字以下にしてください（501）"],
+    [`voice:\n  engine: irodori\n  styleCaption: ${"あ".repeat(501)}\n`, "voice.styleCaption", "500 文字以下にしてください（501）"],
+    ["voice:\n  engine: irodori\n  voiceCaption: \"\"\n", "voice.voiceCaption", "声の説明は空にできません（省くと既定の声の説明を使います）"],
+    ["voice:\n  engine: irodori\n  voiceCaption: \"  \"\n", "voice.voiceCaption", "声の説明は空にできません（省くと既定の声の説明を使います）"],
+    ["voice:\n  engine: irodori\n  voiceCaption: 1\n", "voice.voiceCaption", "文字列にしてください（1）"],
+    ["voice:\n  engine: irodori\n  styleCaption: [a]\n", "voice.styleCaption", "文字列にしてください（配列）"],
     ["voice:\n  speaker: \" \"\n", "voice.speaker", '空でない文字列にしてください（" "）'],
     ["voice:\n  style: 1\n", "voice.style", "空でない文字列にしてください（1）"],
     ["voice:\n  pitch: 1\n", "voice.pitch", "知らない項目です"],

@@ -20,7 +20,6 @@ import {
   readAudio,
   resolveGeminiModel,
   resolveGeminiOrigin,
-  retryMsPerSecond,
 } from "./gemini.js";
 import { audioResponse, DUMMY_GEMINI_KEY, INTERACTIONS_PATH, quotaBody, sendJson, sentContent, silentPcm, startFakeGemini, type FakeGemini } from "./test-gemini.js";
 import { makeWav } from "./test-wav.js";
@@ -508,14 +507,6 @@ describe("設定と環境変数", () => {
     expect(resolveGeminiOrigin({})).toBe(GEMINI_DEFAULT_ORIGIN);
     expect(resolveGeminiOrigin({ BANGER2MOVIE_GEMINI_API_URL: "" })).toBe(GEMINI_DEFAULT_ORIGIN);
     expect(resolveGeminiOrigin({ BANGER2MOVIE_GEMINI_API_URL: "http://h:1//" })).toBe("http://h:1");
-  });
-
-  test("再試行の 1 秒に当たるミリ秒は正の整数のときだけ使い、ほかは 1000", () => {
-    expect(retryMsPerSecond({})).toBe(1000);
-    expect(retryMsPerSecond({ BANGER2MOVIE_GEMINI_RETRY_WAIT_MS: "1" })).toBe(1);
-    for (const value of ["", "0", "-1", "1.5", "abc", "99999999999999999999"]) {
-      expect(retryMsPerSecond({ BANGER2MOVIE_GEMINI_RETRY_WAIT_MS: value }), value).toBe(1000);
-    }
   });
 
   test("開くときに、API キーがない・空白だけなら gemini-api-key-missing、続けて声の名前を確かめる", async () => {

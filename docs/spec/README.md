@@ -35,7 +35,7 @@ banger2movie render <dir>  → 台本から音声と動画（video.mp4）を作�
 | [fetch.md](fetch.md) | `FETCH` | 資料の取得（URL の受け付け、資料本体の取得とキャッシュ、ストップごとのテキスト、他人の資料の注意、手元の資料） |
 | [snapshot.md](snapshot.md) | `SNAP` | スライドの画像化（ストップごとの 1920x1080 の PNG） |
 | [script.md](script.md) | `SCRIPT` | 中間ファイル `script.yaml` の形と検証（`validate`、`fetch` が作る下書き） |
-| [tts.md](tts.md) | `TTS` | 読み上げ（VOICEVOX、Gemini TTS、エンジンの差し替え、音声のキャッシュ） |
+| [tts.md](tts.md) | `TTS` | 読み上げ（VOICEVOX、Gemini TTS、Irodori-TTS、エンジンの差し替え、音声のキャッシュ） |
 | [video.md](video.md) | `VIDEO` | 動画の組み立て（`render`、ffmpeg、説明欄の文章とクレジット、人が動画を上げる手順） |
 | [skill.md](skill.md) | `SKILL` | エージェント用のスキル（`skill install`・`skill uninstall`、スキルの中身） |
 | [operations.md](operations.md) | `OPS` | 開発と CI（テストでの外部サービスの模し方、受け入れテストとの対応、秘密を置かないこと、配布） |

@@ -6,6 +6,7 @@ import { resolveTarget } from "../target.js";
 import { buildAudio, type SlideAudio } from "../tts/audio.js";
 import { engineCredit, formatSpeakers, openEngine, SpeakerNotFoundError, voiceKeyParts, type TtsEngine } from "../tts/engine.js";
 import { GEMINI_API_KEY_ENV } from "../tts/gemini.js";
+import { IRODORI_DEFAULT_URL, IRODORI_URL_ENV } from "../tts/irodori.js";
 import { buildVideo, roundDuration, videoSlides } from "../video/assemble.js";
 import { DESCRIPTION_FILE, descriptionText } from "../video/description.js";
 import { FFMPEG_PATH_ENV, resolveFfmpeg } from "../video/ffmpeg.js";
@@ -19,6 +20,7 @@ export const renderCommand: Command = {
   optionHelp: [
     "<target>  作業フォルダか script.yaml のパス",
     "VOICEVOX の接続先は環境変数 VOICEVOX_URL、なければ設定の voicevoxUrl（既定 http://127.0.0.1:50021）",
+    `Irodori-TTS（voice.engine: irodori）の接続先は環境変数 ${IRODORI_URL_ENV}、なければ設定の irodoriUrl（既定 ${IRODORI_DEFAULT_URL}）`,
     `Gemini（voice.engine: gemini）の API キーは環境変数 ${GEMINI_API_KEY_ENV} だけから読む。モデルは voice.model、なければ設定の geminiModel`,
     `ffmpeg は環境変数 ${FFMPEG_PATH_ENV}、なければ PATH の ffmpeg を使う`,
   ],
@@ -32,7 +34,7 @@ export const renderCommand: Command = {
     }
     const ffmpeg = await resolveFfmpeg(io.env);
 
-    // エンジンは合成が要るスライドがあるときだけ開く（Gemini の API キーもそのときだけ確かめる）。
+    // エンジンは合成が要るスライドがあるときだけ開く（Gemini の API キーも、Irodori-TTS のサーバにつながるかも、そのときだけ確かめる）。
     let audio: SlideAudio[];
     try {
       audio = await buildAudio({

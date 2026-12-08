@@ -53,8 +53,8 @@ export const fetchCommand: Command = {
   name: "fetch",
   summary: "資料を取得し、画像と script.yaml の下書きを作る",
   usage: [
-    "fetch <URL> [--out <dir>] [--lang <言語>] [--engine voicevox|gemini] [--speaker <名前>] [--refresh] [--force] [--yes] [--json]",
-    "fetch <パス> [--url <URL>] [--user <名前>] [--out <dir>] [--lang <言語>] [--engine voicevox|gemini] [--speaker <名前>] [--refresh] [--force] [--json]",
+    "fetch <URL> [--out <dir>] [--lang <言語>] [--engine voicevox|gemini|irodori] [--speaker <名前>] [--refresh] [--force] [--yes] [--json]",
+    "fetch <パス> [--url <URL>] [--user <名前>] [--out <dir>] [--lang <言語>] [--engine voicevox|gemini|irodori] [--speaker <名前>] [--refresh] [--force] [--json]",
   ],
   optionHelp: [
     "<パス>           まだ公開していない手元の資料（index.html のあるフォルダか .html のファイル）",
@@ -62,8 +62,8 @@ export const fetchCommand: Command = {
     "--lang <言語>    複数の言語を持つ資料で使う言語",
     "--url <URL>      手元の資料の公開予定の URL（source.url に書く。動画を YouTube Studio で上げる前に公開後の URL に直す）",
     "--user <名前>    手元の資料の作者のユーザー名（既定は banger2movie config の username）",
-    "--engine <名前>  下書きの読み上げのエンジン（voicevox か gemini。既定 voicevox）",
-    "--speaker <名前> 下書きの話者（gemini では声の名前。既定 ずんだもん、gemini は Kore）。使えるかは render で確かめる",
+    `--engine <名前>  下書きの読み上げのエンジン（${TTS_ENGINES.join("・")}。既定 voicevox）`,
+    "--speaker <名前> 下書きの話者（gemini では声の名前。既定 ずんだもん、gemini は Kore）。irodori では指定できない。使えるかは render で確かめる",
     "--refresh        保存した資料本体と画像を使わずに取り直す",
     "--force          作業フォルダに script.yaml があっても書き直す",
     "--yes            確認を省く",
@@ -94,7 +94,7 @@ export const fetchCommand: Command = {
 
 /**
  * `--engine`・`--speaker` から下書きの `voice` を決める（docs/spec/fetch.md の「読み上げの指定」）。
- * 話者の名前が使えるかは確かめない（エンジンにつながず、API キーも読まない）。
+ * 話者の名前が使えるかは確かめない（エンジンにつながず、API キーも接続先の環境変数も読まない）。
  */
 function voiceOption(values: OptionValues): DraftVoice {
   const engine = stringOption(values.engine);
@@ -102,6 +102,8 @@ function voiceOption(values: OptionValues): DraftVoice {
     throw new UsageError(`--engine の値が正しくありません: ${JSON.stringify(engine)}（使えるエンジン: ${TTS_ENGINES.join(", ")}）`);
   }
   const speaker = stringOption(values.speaker);
+  // Irodori-TTS には話者の名前がない。
+  if (engine === "irodori" && speaker !== undefined) throw new UsageError("irodori では --speaker を指定できません");
   if (speaker !== undefined && speaker.trim() === "") {
     throw new UsageError(`--speaker の値が空です（話者の名前を渡してください）`);
   }

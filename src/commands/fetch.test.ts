@@ -328,9 +328,33 @@ describe("読み上げの指定の誤り", () => {
     expect(code).toBe(2);
     const json = JSON.parse(stdout);
     expect(json.error.code).toBe("usage-error");
-    expect(json.error.message).toContain("使えるエンジン: voicevox, gemini");
+    expect(json.error.message).toContain("使えるエンジン: voicevox, gemini, irodori");
     expect(requests).toBe(0);
     expect(await readdir(dir)).toEqual([]);
+  });
+
+  test.each([
+    ["資料の URL", "https://banger.page/alice/talk/v/2", "X"],
+    ["手元の資料", "decks/none", "X"],
+    ["空の --speaker", "https://banger.page/alice/talk/v/2", ""],
+  ])("%s に --engine irodori と --speaker を付けると、取得を始めずに usage-error で 2", async (_name, target, speaker) => {
+    const { code, stdout } = await exec(["fetch", target, "--out", join(dir, "w"), "--user", "alice", "--engine", "irodori", "--speaker", speaker, "--json"]);
+    expect(code).toBe(2);
+    const json = JSON.parse(stdout);
+    expect(json.error.code).toBe("usage-error");
+    expect(json.error.message).toBe("irodori では --speaker を指定できません");
+    expect(requests).toBe(0);
+    expect(await readdir(dir)).toEqual([]);
+  });
+
+  test("--engine irodori と --speaker は、作業フォルダに script.yaml があっても usage-error で、script.yaml を変えない", async () => {
+    await mkdir(join(dir, "w"));
+    await writeFile(join(dir, "w", "script.yaml"), "前の台本\n");
+    const { code, stdout } = await exec(["fetch", "https://banger.page/alice/talk/v/2", "--out", join(dir, "w"), "--engine", "irodori", "--speaker", "X", "--json"]);
+    expect(code).toBe(2);
+    expect(JSON.parse(stdout).error.code).toBe("usage-error");
+    expect(await readFile(join(dir, "w", "script.yaml"), "utf8")).toBe("前の台本\n");
+    expect(requests).toBe(0);
   });
 
   test.each([[""], ["  "]])("--speaker が空（%j）なら usage-error で 2", async (speaker) => {

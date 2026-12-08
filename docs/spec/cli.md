@@ -16,7 +16,7 @@
 
 | コマンド | 内容 | 領域 |
 |---|---|---|
-| `banger2movie fetch <URL\|パス> [--out <dir>] [--lang <言語>] [--url <URL>] [--user <名前>] [--engine voicevox\|gemini] [--speaker <名前>] [--refresh] [--force] [--yes] [--json]` | 資料（URL か手元の資料のフォルダ）を取得し、画像と `script.yaml` の下書きを作る。`--url`・`--user` は手元の資料のときだけ。`--engine`・`--speaker` は下書きの読み上げの指定 | [fetch.md](fetch.md)・[snapshot.md](snapshot.md) |
+| `banger2movie fetch <URL\|パス> [--out <dir>] [--lang <言語>] [--url <URL>] [--user <名前>] [--engine voicevox\|gemini\|irodori] [--speaker <名前>] [--refresh] [--force] [--yes] [--json]` | 資料（URL か手元の資料のフォルダ）を取得し、画像と `script.yaml` の下書きを作る。`--url`・`--user` は手元の資料のときだけ。`--engine`・`--speaker` は下書きの読み上げの指定 | [fetch.md](fetch.md)・[snapshot.md](snapshot.md) |
 | `banger2movie validate <target> [--json]` | `script.yaml` を検証する | [script.md](script.md) |
 | `banger2movie render <target> [--json]` | 音声と動画を作る | [tts.md](tts.md)・[video.md](video.md) |
 | `banger2movie skill install [--project] [--yes] [--json]` | エージェントにスキルを入れる | [skill.md](skill.md) |
@@ -60,7 +60,7 @@
 ### 設定
 
 - 設定は `$XDG_CONFIG_HOME/banger2movie/config.yaml`（`XDG_CONFIG_HOME` が空かなければ `$HOME/.config/banger2movie/config.yaml`）に置く。YAML の最上位の連想配列にキーと値を書く。
-- 今のキーは `username`（使う人自身の banger.page のユーザー名）、`voicevoxUrl`（VOICEVOX エンジンの URL。使い方は [tts.md](tts.md) の「VOICEVOX」）、`geminiModel`（Gemini のモデル。使い方は [tts.md](tts.md) の「Gemini」）の3つ。API のキーは設定に置けない（API のキーのための設定のキーはなく、Gemini の API キーは環境変数 `GEMINI_API_KEY` だけから読む）。知らないキーを `config set` / `config get` すると終了コード 2、`error.code` が `unknown-config-key` で終わり、設定ファイルは変えない（なければ作らない）。
+- 今のキーは `username`（使う人自身の banger.page のユーザー名）、`voicevoxUrl`（VOICEVOX エンジンの URL。使い方は [tts.md](tts.md) の「VOICEVOX」）、`geminiModel`（Gemini のモデル。使い方は [tts.md](tts.md) の「Gemini」）、`irodoriUrl`（Irodori-TTS のサーバの URL。使い方は [tts.md](tts.md) の「Irodori-TTS」）の4つ。API のキーは設定に置けない（API のキーのための設定のキーはなく、Gemini の API キーは環境変数 `GEMINI_API_KEY` だけから読む。Irodori-TTS は API キーを扱わない）。Irodori-TTS のモデルのための設定のキーもない。知らないキーを `config set` / `config get` すると終了コード 2、`error.code` が `unknown-config-key` で終わり、設定ファイルは変えない（なければ作らない）。
 - `config set` の値は空でない文字列。空なら終了コード 2、`error.code` が `usage-error`。`config set` はフォルダがなければ作り、一時ファイルに書いてから置き換える。
 - 使う人のユーザー名は、環境変数 `BANGER2MOVIE_USERNAME` が空でなければその値、なければ設定ファイルの `username`、どちらもなければ未設定として扱う。
 - `config get <key>` は設定ファイルの値を1行で出す（環境変数は反映しない）。値がなければ何も出さず終了コード 1 で終わり、`--json` なら `error.code` が `config-not-set`。
@@ -95,3 +95,4 @@
 - **CLI-021**: `config set geminiModel m-config` のあと `config get geminiModel` を実行したとき、`m-config` を出し、終了コード 0 になる。`config set geminiApiKey x` を実行したとき、終了コード 2、`error.code`（`--json` 付き）が `unknown-config-key` になり、設定ファイルは変わらない
 - **CLI-022**: `banger2movie --help` を実行したとき、「コマンドの一覧」の表の各コマンド名（`fetch`・`validate`・`render`・`skill`・`config`）を含み、`upload`・`generate` を含まない使い方を出し、終了コード 0 になる
 - **CLI-023**: `banger2movie upload out/w` を実行したとき、知らないコマンドとして標準エラーに `不明なコマンド: upload` を含む誤りを出し、終了コード 2 になる。`banger2movie upload out/w --json` を実行したとき、標準出力が `ok` が `false`、`error.code` が `usage-error` の JSON 1つだけになり、終了コード 2 になる
+- **CLI-024**: `config set irodoriUrl http://127.0.0.1:1` のあと `config get irodoriUrl` を実行したとき、`http://127.0.0.1:1` を出し、終了コード 0 になる。`config set irodoriApiKey x` と `config set irodoriModel x` を実行したとき、それぞれ終了コード 2、`error.code`（`--json` 付き）が `unknown-config-key` になり、設定ファイルは変わらない
