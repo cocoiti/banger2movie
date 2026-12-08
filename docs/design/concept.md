@@ -23,7 +23,7 @@
 - **読み上げに Gemini TTS を選べる**: VOICEVOX に加えて（置き換えずに）、Google の Gemini API の音声生成を `voice.engine: gemini` で選べる。
   API キーは環境変数 `GEMINI_API_KEY` だけから読む。「LLM の API を呼ばない・キーは要らない」は台本を書くことについての決まりで、
   読み上げに Gemini を選んだときだけ Gemini の API を呼び、そのキーを読む。`fetch` の `--engine`・`--speaker` で下書きの読み上げを選べる
-  （docs/adr/2026-12-03-gemini-tts-engine.md）。
+  （docs/adr/2026-12-08-gemini-speech-metadata-style.md）。
 - **YouTube へは人がブラウザ（YouTube Studio）で上げる。CLI とエージェントは上げない**: `banger2movie` は `video.mp4` と
   説明欄の文章 `description.txt` を作るところまでにし、`upload` コマンドと YouTube との連携（YouTube Data API、OAuth、
   クライアントの情報とトークン）を持たない。人が動画を確かめ、YouTube Studio で上げて `description.txt` を説明欄に貼り、

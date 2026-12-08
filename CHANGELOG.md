@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `render`: Gemini API text-to-speech as an optional engine (`voice.engine: gemini`, `GEMINI_API_KEY`, `voice.instruction`, `voice.model`, `config set geminiModel`), with retries on rate limits and the `読み上げ: Google Gemini TTS` credit. `fetch` gains `--engine` and `--speaker` for the draft `voice`.
 - Docs: README compares the two voice engines (VOICEVOX and Gemini), and the skill tells the agent to follow the human's choice of engine and voice, default to VOICEVOX, tell the human about cost, data sent to Google and free-tier use before choosing Gemini, have the human set `GEMINI_API_KEY`, and write the narration differently per engine.
 
+### Changed
+
+- `render` (Gemini): on a requests-per-minute rate limit (HTTP 429), `render` now waits for the time Google asks for plus one second (61 seconds when none is given) and continues, up to three times, printing `Gemini の 1 分あたりの要求数の上限に達しました。<秒>秒待って続けます（<回数>/3）` to standard error. A wait longer than 65 seconds (for example a used-up daily allowance) stops at once with `tts-quota-exceeded`. Retries on 500 and 503 are unchanged.
+
+### Fixed
+
+- `render` (Gemini): `voice.instruction` and the speed were read aloud at the start of every slide. They are now sent apart from the narration (Interactions API, `speech_metadata.style`), so only the narration is spoken. Only audio that was made with an instruction or a speed other than `1.0` is re-synthesized on the next `render`.
+
 ### Removed
 
 - `upload` and the YouTube integration (YouTube Data API, OAuth, `youtube-client.json`): you check `video.mp4` and put it on YouTube yourself in YouTube Studio, pasting `description.txt` into the description; `render` now ends with `動画を確かめてから YouTube Studio で上げてください`, and README explains the steps and the `Private`/`Unlisted`/`Public` visibility.

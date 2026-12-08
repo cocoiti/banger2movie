@@ -8,19 +8,21 @@ import type { GeminiVoice } from "../script.js";
 import { SpeakerNotFoundError } from "./engine.js";
 import {
   createGeminiEngine,
+  GEMINI_STYLE_KEY_VERSION,
   GEMINI_DEFAULT_MODEL,
   GEMINI_DEFAULT_ORIGIN,
   GEMINI_TIMEOUT_MS,
   GEMINI_VOICES,
   geminiKeyParts,
-  geminiPrompt,
+  geminiRequestBody,
+  geminiStyle,
   openGeminiEngine,
   readAudio,
   resolveGeminiModel,
   resolveGeminiOrigin,
   retryMsPerSecond,
 } from "./gemini.js";
-import { audioResponse, DUMMY_GEMINI_KEY, sendJson, sentText, silentPcm, startFakeGemini, type FakeGemini } from "./test-gemini.js";
+import { audioResponse, DUMMY_GEMINI_KEY, INTERACTIONS_PATH, sendJson, sentContent, silentPcm, startFakeGemini, type FakeGemini } from "./test-gemini.js";
 import { makeWav } from "./test-wav.js";
 import { wavDuration } from "./wav.js";
 
@@ -74,41 +76,87 @@ function always(status: number, body: unknown, headers: Record<string, string> =
   fake.respond = (res) => sendJson(res, status, body, headers);
 }
 
-describe("geminiPrompt", () => {
-  test("指示と速さの指定を . でつなぎ、: のあとに台本を置く。どちらもなければ台本だけ", () => {
-    expect(geminiPrompt("台本", voice)).toBe("台本");
-    expect(geminiPrompt("台本", { ...voice, instruction: "明るく" })).toBe("明るく: 台本");
-    expect(geminiPrompt("台本", { ...voice, speed: 1.2 })).toBe("Speak at about 1.2x the normal speed: 台本");
-    expect(geminiPrompt("台本", { ...voice, instruction: "明るく", speed: 0.5 })).toBe("明るく. Speak at about 0.5x the normal speed: 台本");
-    expect(geminiPrompt("台本", { ...voice, instruction: "  " })).toBe("台本");
+/** `retryDelay` を持つ `google.rpc.RetryInfo` の誤りの本文。 */
+function retryInfo(retryDelay: unknown): unknown {
+  return { error: { message: "quota", details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay }] } };
+}
+
+/** 標準エラーの行（最後の空行を除く）。 */
+function stderrLines(): string[] {
+  return stderr.split("\n").filter((line) => line !== "");
+}
+
+describe("geminiStyle", () => {
+  test("指示と速さの句を、あるものだけ . でつなぐ。どちらもなければ空", () => {
+    expect(geminiStyle(voice)).toBe("");
+    expect(geminiStyle({ ...voice, instruction: "明るく" })).toBe("明るく");
+    expect(geminiStyle({ ...voice, speed: 1.2 })).toBe("Speak at about 1.2x the normal speed");
+    expect(geminiStyle({ ...voice, instruction: "明るく", speed: 0.5 })).toBe("明るく. Speak at about 0.5x the normal speed");
+    expect(geminiStyle({ ...voice, instruction: "  " })).toBe("");
+    expect(geminiStyle({ ...voice, instruction: " \t", speed: 1.2 })).toBe("Speak at about 1.2x the normal speed");
+  });
+
+  test("指示は書かれたままの文字列で入れる（前後の空白も削らない）", () => {
+    expect(geminiStyle({ ...voice, instruction: " 明るく: 元気に " })).toBe(" 明るく: 元気に ");
+  });
+});
+
+describe("geminiRequestBody", () => {
+  test("台本は text にそのまま、話し方は annotations の style にだけ入れる", () => {
+    expect(geminiRequestBody("こんにちは", { ...voice, instruction: "明るく", speed: 1.2 }, "m-test")).toEqual({
+      model: "m-test",
+      input: [
+        {
+          type: "user_input",
+          content: [
+            {
+              type: "text",
+              text: "こんにちは",
+              annotations: [{ type: "speech_metadata", style: "明るく. Speak at about 1.2x the normal speed" }],
+            },
+          ],
+        },
+      ],
+      response_format: { type: "audio" },
+      generation_config: { speech_config: [{ voice: "Puck" }] },
+    });
+  });
+
+  test("話し方が空のときは annotations を付けない", () => {
+    for (const instruction of ["", "  "]) {
+      expect(geminiRequestBody("こんにちは", { ...voice, instruction }, "m-test")).toEqual({
+        model: "m-test",
+        input: [{ type: "user_input", content: [{ type: "text", text: "こんにちは" }] }],
+        response_format: { type: "audio" },
+        generation_config: { speech_config: [{ voice: "Puck" }] },
+      });
+    }
   });
 });
 
 describe("createGeminiEngine", () => {
-  test("generateContent に声の名前と送る文を送り、キーはヘッダーだけで送り、PCM を WAV にして長さを返す", async () => {
+  test("interactions に声の名前・モデル・台本・話し方を送り、キーはヘッダーだけで送り、PCM を WAV にして長さを返す", async () => {
     const speech = await engine().synthesize("こんにちは", { ...voice, instruction: "明るく" }, 1);
     expect(speech.duration).toBe(1.5);
     expect(wavDuration(speech.wav)).toBe(1.5);
     expect(fake.requests).toHaveLength(1);
     const [request] = fake.requests;
     expect(request?.method).toBe("POST");
-    expect(request?.url).toBe("/v1beta/models/m-test:generateContent");
+    expect(request?.url).toBe(INTERACTIONS_PATH);
     expect(request?.headers["x-goog-api-key"]).toBe(DUMMY_GEMINI_KEY);
     expect(request?.url).not.toContain(DUMMY_GEMINI_KEY);
-    expect(JSON.parse(request?.body ?? "")).toEqual({
-      contents: [{ parts: [{ text: "明るく: こんにちは" }] }],
-      generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Puck" } } } },
-    });
-    expect(sentText(request!)).toBe("明るく: こんにちは");
+    expect(JSON.parse(request?.body ?? "")).toEqual(geminiRequestBody("こんにちは", { ...voice, instruction: "明るく" }, "m-test"));
+    expect(sentContent(request!)).toEqual({ type: "text", text: "こんにちは", annotations: [{ type: "speech_metadata", style: "明るく" }] });
   });
 
-  test("モデルの名前は path の1つの区切りに収める", async () => {
+  test("モデルの名前は path に入れず、書かれたまま本文の model で渡す", async () => {
     await engine({ model: "a/../b?x" }).synthesize("a", voice, 1);
-    expect(fake.requests[0]?.url).toBe("/v1beta/models/a%2F..%2Fb%3Fx:generateContent");
+    expect(fake.requests[0]?.url).toBe(INTERACTIONS_PATH);
+    expect((JSON.parse(fake.requests[0]?.body ?? "") as { model: unknown }).model).toBe("a/../b?x");
   });
 
-  test("429・500・503 は 2・4・8 秒を待って再試行し、知らせを1回ごとに1行出す", async () => {
-    const statuses = [429, 500, 503];
+  test("500・503 は 2・4・8 秒を待って再試行し、知らせを1回ごとに1行出す", async () => {
+    const statuses = [500, 503, 500];
     fake.respond = (res, index) => {
       const status = statuses[index];
       if (status === undefined) res.setHeader("content-type", "application/json").end(audioResponse(silentPcm(1).toString("base64")));
@@ -127,14 +175,6 @@ describe("createGeminiEngine", () => {
     );
   });
 
-  test("429 が続けば4回で止めて tts-quota-exceeded", async () => {
-    always(429, { error: { message: "quota" } });
-    const error = await errorOf(engine().synthesize("a", voice, 1));
-    expect(error.code).toBe("tts-quota-exceeded");
-    expect(error.message).toContain("HTTP 429");
-    expect(fake.requests).toHaveLength(4);
-  });
-
   test("500・503 が続けば4回で止めて、状態コードを入れた tts-failed", async () => {
     for (const status of [500, 503]) {
       fake.requests.length = 0;
@@ -146,26 +186,126 @@ describe("createGeminiEngine", () => {
     }
   });
 
-  test("Retry-After と retryDelay の秒を使い、60 秒で切り詰め、合計が 60 秒を超える前に止める", async () => {
-    always(429, {}, { "retry-after": "120" });
-    expect((await errorOf(engine().synthesize("a", voice, 1))).code).toBe("tts-quota-exceeded");
+  test("500・503 は Retry-After と retryDelay の秒を使い、60 秒で切り詰め、合計が 60 秒を超える前に止める", async () => {
+    always(503, {}, { "retry-after": "120" });
+    expect((await errorOf(engine().synthesize("a", voice, 1))).code).toBe("tts-failed");
     expect(stderr).toBe("Gemini が混み合っています。60秒待って再試行します（1/3）\n");
     expect(fake.requests).toHaveLength(2);
 
     stderr = "";
     fake.requests.length = 0;
-    always(429, { error: { details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "5s" }] } });
+    always(500, retryInfo("5s"));
     await errorOf(engine().synthesize("a", voice, 1));
-    expect(stderr.split("\n")[0]).toBe("Gemini が混み合っています。5秒待って再試行します（1/3）");
+    expect(stderrLines()[0]).toBe("Gemini が混み合っています。5秒待って再試行します（1/3）");
     expect(fake.requests).toHaveLength(4);
   });
 
-  test("日時の形の Retry-After と読めない retryDelay は使わず、既定の待ちにする", async () => {
-    always(429, { error: { details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "soon" }] } }, {
-      "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT",
-    });
+  test("500・503 は、日時の形の Retry-After と読めない retryDelay を使わず、既定の待ちにする", async () => {
+    always(500, retryInfo("soon"), { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" });
     await errorOf(engine().synthesize("a", voice, 1));
-    expect(stderr.split("\n")[0]).toBe("Gemini が混み合っています。2秒待って再試行します（1/3）");
+    expect(stderrLines()[0]).toBe("Gemini が混み合っています。2秒待って再試行します（1/3）");
+  });
+
+  test("429 は待ちの指定に 1 秒を足して待ち、続ける。Retry-After を retryDelay より先に使い、小数は切り上げる", async () => {
+    const cases: { body: unknown; headers?: Record<string, string>; seconds: number }[] = [
+      { body: retryInfo("5s"), seconds: 6 },
+      { body: retryInfo("4.2s"), seconds: 6 },
+      { body: retryInfo("30s"), headers: { "retry-after": "10" }, seconds: 11 },
+      { body: { error: { message: "quota" } }, seconds: 61 },
+    ];
+    for (const { body, headers, seconds } of cases) {
+      stderr = "";
+      fake.requests.length = 0;
+      fake.respond = (res, index) => {
+        if (index === 0) sendJson(res, 429, body, headers);
+        else res.setHeader("content-type", "application/json").end(audioResponse(silentPcm(1).toString("base64")));
+      };
+      expect((await engine().synthesize("a", voice, 1)).duration).toBe(1);
+      expect(fake.requests).toHaveLength(2);
+      expect(stderr).toBe(`Gemini の 1 分あたりの要求数の上限に達しました。${seconds}秒待って続けます（1/3）\n`);
+    }
+  });
+
+  test("429 の待ちの指定が読めない・0 以下のときは 60 秒に 1 秒を足す", async () => {
+    const cases: { body: unknown; headers?: Record<string, string> }[] = [
+      { body: retryInfo("soon"), headers: { "retry-after": "Wed, 21 Oct 2026 07:28:00 GMT" } },
+      { body: retryInfo("0s") },
+      { body: retryInfo("-5s") },
+      { body: retryInfo("5") },
+      { body: retryInfo(5) },
+      { body: {}, headers: { "retry-after": "0" } },
+      { body: {}, headers: { "retry-after": "-3" } },
+      { body: undefined },
+    ];
+    for (const [index, { body, headers }] of cases.entries()) {
+      stderr = "";
+      always(429, body, headers);
+      await errorOf(engine().synthesize("a", voice, 1));
+      expect(stderrLines()[0], String(index)).toBe("Gemini の 1 分あたりの要求数の上限に達しました。61秒待って続けます（1/3）");
+    }
+  });
+
+  test("429 の待ちが 65 秒を超えるときは、待たずに1回で止めて tts-quota-exceeded。65 秒ちょうどは待って続ける", async () => {
+    const stops: { body: unknown; headers?: Record<string, string> }[] = [
+      { body: retryInfo("300s") },
+      { body: retryInfo("65s") },
+      { body: retryInfo("64.5s") },
+      { body: retryInfo("99999999999999999999999s") },
+      { body: {}, headers: { "retry-after": "300" } },
+      { body: {}, headers: { "retry-after": "65" } },
+    ];
+    for (const [index, { body, headers }] of stops.entries()) {
+      stderr = "";
+      fake.requests.length = 0;
+      always(429, body, headers);
+      const error = await errorOf(engine().synthesize("a", voice, 1));
+      expect(error.code, String(index)).toBe("tts-quota-exceeded");
+      expect(fake.requests, String(index)).toHaveLength(1);
+      expect(stderr, String(index)).toBe("");
+    }
+
+    fake.requests.length = 0;
+    always(429, retryInfo("64s"));
+    await errorOf(engine().synthesize("a", voice, 1));
+    expect(stderrLines()[0]).toBe("Gemini の 1 分あたりの要求数の上限に達しました。65秒待って続けます（1/3）");
+    expect(fake.requests).toHaveLength(4);
+  });
+
+  test("429 が続けば4回で止めて tts-quota-exceeded。429 の待ちは 500・503 の合計の上限に足さない", async () => {
+    always(429, retryInfo("40s"));
+    const error = await errorOf(engine().synthesize("a", voice, 1));
+    expect(error.code).toBe("tts-quota-exceeded");
+    expect(error.message).toBe("Gemini の割り当て（クォータ）を超えました。しばらく待つか、Google AI Studio で利用の枠を確かめてください（HTTP 429）");
+    expect(fake.requests).toHaveLength(4);
+    expect(stderrLines()).toEqual([1, 2, 3].map((n) => `Gemini の 1 分あたりの要求数の上限に達しました。41秒待って続けます（${n}/3）`));
+  });
+
+  test("429 と 500 が混ざるとき、回数は共通で数え、最後の応答の状態コードで誤りを決める", async () => {
+    fake.respond = (res, index) => (index === 0 ? sendJson(res, 429, retryInfo("59s")) : sendJson(res, 500, {}, { "retry-after": "30" }));
+    const error = await errorOf(engine().synthesize("a", voice, 1));
+    expect(error.code).toBe("tts-failed");
+    expect(error.message).toContain("500");
+    // 429 の 60 秒は合計に入らないので、500 の 30 秒を 2 回待てる。
+    expect(stderrLines()).toEqual([
+      "Gemini の 1 分あたりの要求数の上限に達しました。60秒待って続けます（1/3）",
+      "Gemini が混み合っています。30秒待って再試行します（2/3）",
+      "Gemini が混み合っています。30秒待って再試行します（3/3）",
+    ]);
+    expect(fake.requests).toHaveLength(4);
+
+    stderr = "";
+    fake.requests.length = 0;
+    fake.respond = (res, index) => (index < 3 ? sendJson(res, 500, {}) : sendJson(res, 429, {}));
+    expect((await errorOf(engine().synthesize("a", voice, 1))).code).toBe("tts-quota-exceeded");
+    expect(fake.requests).toHaveLength(4);
+  });
+
+  test("RIFF で始まるが WAV として読めない音声は、再試行せずに status を入れた tts-failed", async () => {
+    fake.respond = (res) => res.setHeader("content-type", "application/json").end(audioResponse(Buffer.from("RIFFxxxx").toString("base64")));
+    const error = await errorOf(engine().synthesize("a", voice, 3));
+    expect(error.code).toBe("tts-failed");
+    expect(error.message).toBe("Gemini から音声が返りませんでした（スライド 3、finishReason: completed）");
+    expect(fake.requests).toHaveLength(1);
   });
 
   test("400 は応答の error.message を入れた tts-failed で、再試行しない", async () => {
@@ -231,28 +371,51 @@ describe("createGeminiEngine", () => {
 describe("readAudio", () => {
   const pcm = silentPcm(0.5, 16000).toString("base64");
 
-  test("mimeType の rate をサンプリング周波数にし、なければ 24000", () => {
+  test("mime_type の rate をサンプリング周波数にし、なければ 24000", () => {
     const wav16k = readAudio(JSON.parse(audioResponse(pcm, "audio/L16;codec=pcm;rate=16000")), 1);
     expect(new DataView(wav16k.buffer).getUint32(24, true)).toBe(16000);
     expect(wavDuration(wav16k)).toBe(0.5);
-    const wavDefault = readAudio(JSON.parse(audioResponse(pcm, "audio/L16")), 1);
-    expect(new DataView(wavDefault.buffer).getUint32(24, true)).toBe(24000);
-    const wavZero = readAudio(JSON.parse(audioResponse(pcm, "audio/L16;rate=0")), 1);
-    expect(new DataView(wavZero.buffer).getUint32(24, true)).toBe(24000);
+    for (const mimeType of [undefined, "audio/L16", "audio/L16;rate=0", "audio/L16;rate=-1", "audio/L16;rate=99999999999999999999"]) {
+      const wav = readAudio(JSON.parse(audioResponse(pcm, mimeType)), 1);
+      expect(new DataView(wav.buffer).getUint32(24, true), String(mimeType)).toBe(24000);
+    }
   });
 
-  test("mimeType が WAV なら、受け取ったバイト列をそのまま使う", () => {
+  test("先頭が RIFF なら、mime_type によらず受け取ったバイト列をそのまま使う", () => {
     const wav = makeWav({ sampleRate: 24000, channels: 1, bitsPerSample: 16, seconds: 1.25 });
-    const result = readAudio(JSON.parse(audioResponse(Buffer.from(wav).toString("base64"), "audio/wav")), 1);
-    expect(Buffer.from(result).equals(Buffer.from(wav))).toBe(true);
+    for (const mimeType of [undefined, "audio/wav", "audio/L16;rate=16000"]) {
+      const result = readAudio(JSON.parse(audioResponse(Buffer.from(wav).toString("base64"), mimeType)), 1);
+      expect(Buffer.from(result).equals(Buffer.from(wav)), String(mimeType)).toBe(true);
+    }
   });
 
-  test("inlineData がない・base64 でない・0 バイトのときは、スライドの番号と finishReason を入れた tts-failed", () => {
+  test("model_output の音声の content を順に集め、最後のものを使う", () => {
+    const first = silentPcm(0.5).toString("base64");
+    const last = silentPcm(1).toString("base64");
+    expect(wavDuration(readAudio(JSON.parse(audioResponse([first, last])), 1))).toBe(1);
+    const steps = {
+      status: "completed",
+      steps: [
+        { type: "model_output", content: [{ type: "text", text: "no" }, { type: "audio", data: first }] },
+        { type: "thought", content: [{ type: "audio", data: first }] },
+        { type: "model_output", content: [{ type: "audio", data: last }, { type: "text", text: "no" }] },
+        { type: "user_input", content: [{ type: "audio", data: first }] },
+      ],
+    };
+    expect(wavDuration(readAudio(steps, 1))).toBe(1);
+  });
+
+  test("音声の content がない・base64 でない・0 バイトのときは、スライドの番号と status を入れた tts-failed", () => {
     const cases: [unknown, string][] = [
-      [{ candidates: [{ content: { parts: [{ text: "no" }] }, finishReason: "SAFETY" }] }, "finishReason: SAFETY"],
-      [{ candidates: [] }, "finishReason: なし"],
-      [JSON.parse(audioResponse("not base64!")), "finishReason: STOP"],
-      [JSON.parse(audioResponse("")), "finishReason: STOP"],
+      [{ status: "failed", steps: [{ type: "model_output", content: [{ type: "text", text: "no" }] }] }, "finishReason: failed"],
+      [{ status: "failed" }, "finishReason: failed"],
+      [{ steps: [] }, "finishReason: なし"],
+      [{ status: 1, steps: "x" }, "finishReason: なし"],
+      [{ steps: [{ type: "user_input", content: [{ type: "audio", data: pcm }] }] }, "finishReason: なし"],
+      [{ status: "completed", steps: [{ type: "model_output", content: [{ type: "audio", data: 1 }] }] }, "finishReason: completed"],
+      [JSON.parse(audioResponse("not base64!")), "finishReason: completed"],
+      [JSON.parse(audioResponse("")), "finishReason: completed"],
+      [JSON.parse(audioResponse([pcm, ""])), "finishReason: completed"],
       [undefined, "finishReason: なし"],
     ];
     for (const [body, reason] of cases) {
@@ -289,14 +452,13 @@ describe("設定と環境変数", () => {
     expect(await resolveGeminiModel({ ...voice, model: "m-script" }, env)).toBe("m-script");
   });
 
-  test("音声のキーの値はエンジン・モデル・声の名前・指示・速さの順", async () => {
-    expect(await geminiKeyParts({ ...voice, instruction: "明るく", speed: 1.2 }, { XDG_CONFIG_HOME: dir })).toEqual([
-      "gemini",
-      GEMINI_DEFAULT_MODEL,
-      "Puck",
-      "明るく",
-      1.2,
-    ]);
+  test("音声のキーの値はエンジン・モデル・声の名前・指示・速さの順で、話し方が空でないときだけ最後に版を足す", async () => {
+    const env = { XDG_CONFIG_HOME: dir };
+    expect(GEMINI_STYLE_KEY_VERSION).toBe("speech-metadata-v1");
+    expect(await geminiKeyParts(voice, env)).toEqual(["gemini", GEMINI_DEFAULT_MODEL, "Puck", "", 1]);
+    expect(await geminiKeyParts({ ...voice, instruction: "  " }, env)).toEqual(["gemini", GEMINI_DEFAULT_MODEL, "Puck", "  ", 1]);
+    expect(await geminiKeyParts({ ...voice, instruction: "明るく" }, env)).toEqual(["gemini", GEMINI_DEFAULT_MODEL, "Puck", "明るく", 1, "speech-metadata-v1"]);
+    expect(await geminiKeyParts({ ...voice, speed: 1.2 }, env)).toEqual(["gemini", GEMINI_DEFAULT_MODEL, "Puck", "", 1.2, "speech-metadata-v1"]);
   });
 
   test("origin は環境変数が空でなければそれ（末尾の / を除く）、なければ既定", () => {
@@ -331,6 +493,7 @@ describe("設定と環境変数", () => {
     const opened = await openGeminiEngine(voice, context(` ${DUMMY_GEMINI_KEY} `));
     await opened.synthesize("a", voice, 1);
     expect(fake.requests[0]?.headers["x-goog-api-key"]).toBe(DUMMY_GEMINI_KEY);
-    expect(fake.requests[0]?.url).toBe(`/v1beta/models/${GEMINI_DEFAULT_MODEL}:generateContent`);
+    expect(fake.requests[0]?.url).toBe(INTERACTIONS_PATH);
+    expect((JSON.parse(fake.requests[0]?.body ?? "") as { model: unknown }).model).toBe(GEMINI_DEFAULT_MODEL);
   });
 });

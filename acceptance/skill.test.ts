@@ -155,6 +155,17 @@ describe("skill install の資料の取り方", () => {
   });
 });
 
+describe("skill install の Gemini の指示の書き方", () => {
+  test("SKILL-019: gemini のとき voice.instruction で口調・感情・速さを指定すること・指示は読み上げられないこと・例・年齢と性別と名前を入れないことが書かれ、<指示>: <台本> がない", async () => {
+    const text = await installedSkill();
+    expect(text).toMatch(/`gemini`[^\n]*口調・感情・速さ[^\n]*`voice\.instruction`[^\n]*指定/);
+    expect(text).toMatch(/指示は[^\n]*読み上げられない/);
+    expect(text).toContain("落ち着いた、聞き取りやすい声で");
+    expect(text).toMatch(/指示に書かないもの[^\n]*年齢・性別・名前/);
+    expect(text).not.toContain("<指示>: <台本>");
+  });
+});
+
 describe("skill uninstall", () => {
   test("SKILL-005: 入れたあと外すと、スキルのフォルダがなくなる", async () => {
     await installedSkill();

@@ -1,5 +1,6 @@
 ---
-status: accepted
+status: superseded
+superseded_by: 2026-12-08-gemini-speech-metadata-style
 domain: cross
 summary: 読み上げのエンジンに Gemini TTS を VOICEVOX に加えて選べる形で足し、CLI が LLM の API を呼ばないという決まりを「台本を書くこと」に絞る。キーは環境変数 GEMINI_API_KEY だけから読む。2026-12-02-agent-writes-narration を置き換える（generate なし・ANTHROPIC_* を読まないは引き継ぐ）
 related: [docs/spec/tts.md, docs/spec/script.md, docs/spec/fetch.md, docs/spec/cli.md, docs/spec/video.md, docs/spec/operations.md, docs/design/concept.md, src/tts/gemini.ts, src/tts/engine.ts, src/script.ts, src/commands/fetch.ts]
